@@ -16,10 +16,17 @@ namespace
 {
 const char *kPayloadLibrary = "PDF_LIB";
 const char *kPayloadItem = "SETLIST_ITEM";
+const char *kPayloadSetlist = "SETLIST";
 
 // Modal requests, consumed by DrawModals() inside the sidebar window.
 int g_requestDeleteSetlist = -1;
 int g_requestClearSetlist = -1;
+int g_requestRenameFolder = -1;
+int g_requestDeleteFolder = -1;
+// When a folder is created from "Move to > New Folder...", move this setlist in.
+int g_pendingMoveSetlist = -1;
+// When a setlist is created from a folder's menu, put it in this folder.
+std::string g_newSetlistFolder;
 
 char ToLowerAscii(char c)
 {
@@ -101,30 +108,39 @@ void DrawLibraryTab(AppContext &ctx)
         return;
     }
 
-    // Header: folder name + actions
+    // Header: folder name + one labeled menu button
     const float rowX = ImGui::GetCursorPosX();
     const float rowW = ImGui::GetContentRegionAvail().x;
+    const float folderBtnW = IconLabelButtonWidth("Folder");
     const ImVec2 hp = ImGui::GetCursorScreenPos();
     const std::string folder = library.GetFolderName();
     PushTitleFont(1.05f);
     TextClipped(ImGui::GetWindowDrawList(),
                 ImVec2(hp.x, hp.y + (h - ImGui::GetTextLineHeight()) * 0.5f),
-                rowW - 2.0f * h - spacing - 8.0f, Col(Theme::Text),
+                rowW - folderBtnW - spacing - 4.0f, Col(Theme::Text),
                 folder.c_str());
     PopTitleFont();
-    ImGui::SameLine(rowX + rowW - 2.0f * h - spacing);
-    if (IconButton("##libOpenFolder", Icon::Folder, "Open another folder", false, h))
-        OpenLibraryFolder(ctx);
-    ImGui::SameLine();
-    if (IconButton("##libRefresh", Icon::Refresh, "Refresh library", false, h))
-        RefreshLibrary(ctx);
+    ImGui::SameLine(rowX + rowW - folderBtnW);
+    if (IconLabelButton("##libFolder", Icon::Folder, "Folder", false, h))
+        ImGui::OpenPopup("##folderMenu");
+    if (ImGui::BeginPopup("##folderMenu"))
+    {
+        if (ImGui::MenuItem("Choose Folder..."))
+            OpenLibraryFolder(ctx);
+        if (ImGui::MenuItem("Refresh"))
+            RefreshLibrary(ctx);
+        ImGui::EndPopup();
+    }
 
     ImGui::TextDisabled("%zu PDFs", library.GetFileCount());
     SearchField("##libSearch", "Search PDFs", search, sizeof(search),
                 ImGui::GetContentRegionAvail().x);
     ImGui::Spacing();
 
-    ImGui::BeginChild("##libList", ImVec2(0, 0), ImGuiChildFlags_None);
+    const float hintH = ImGui::GetTextLineHeight() + 10.0f;
+    ImGui::BeginChild("##libList",
+                      ImVec2(0, (std::max)(40.0f, ImGui::GetContentRegionAvail().y - hintH)),
+                      ImGuiChildFlags_None);
     const auto &files = library.GetFiles();
     Setlist *target = SelectedSetlist(ctx);
     const bool dragging = ImGui::GetDragDropPayload() != nullptr;
@@ -192,6 +208,10 @@ void DrawLibraryTab(AppContext &ctx)
             ImGui::EndPopup();
         }
 
+        // Showing a song always works, even while the "+" button is visible.
+        if (clicked)
+            OpenLibraryFile(ctx, i);
+
         if (showPlus)
         {
             ImGui::SetCursorScreenPos(ImVec2(rowMax.x - rowH, rowMin.y));
@@ -206,10 +226,6 @@ void DrawLibraryTab(AppContext &ctx)
             }
             ImGui::SetCursorScreenPos(afterRow);
         }
-        else if (clicked)
-        {
-            OpenLibraryFile(ctx, i);
-        }
         else if (rowHovered)
         {
             TooltipIfHovered(entry.fullPath.c_str());
@@ -222,26 +238,245 @@ void DrawLibraryTab(AppContext &ctx)
     else if (!any)
         ImGui::TextDisabled("No PDFs match your search.");
     ImGui::EndChild();
+
+    {
+        const std::string hint =
+            target ? "Click + on a song to add it to " + target->GetName()
+                   : "Select a setlist to add songs to it.";
+        const ImVec2 hp2 = ImGui::GetCursorScreenPos();
+        TextClipped(ImGui::GetWindowDrawList(), ImVec2(hp2.x, hp2.y + 4.0f),
+                    ImGui::GetContentRegionAvail().x, Col(Theme::TextDim),
+                    hint.c_str());
+    }
 }
 
 // -----------------------------------------------------------------------------
 // Setlists tab: list of setlists
 // -----------------------------------------------------------------------------
 
-std::vector<int> SortedSetlistOrder(const SetlistManager &manager)
+/** "Move to" submenu: No Folder, each folder, New Folder... */
+void MoveToMenu(AppContext &ctx, int setlistIndex)
 {
-    std::vector<int> order(manager.GetSetlistCount());
-    for (size_t i = 0; i < order.size(); i++)
-        order[i] = static_cast<int>(i);
-    const auto &lists = manager.GetSetlists();
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-        const std::string &da = lists[static_cast<size_t>(a)].GetDate();
-        const std::string &db = lists[static_cast<size_t>(b)].GetDate();
-        if (da.empty() != db.empty())
-            return !da.empty(); // dated first
-        return da > db;         // newest first
-    });
-    return order;
+    Setlist *sl = ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex));
+    if (!sl || !ImGui::BeginMenu("Move to"))
+        return;
+
+    if (ImGui::MenuItem("No Folder", nullptr, sl->GetFolder().empty()))
+    {
+        ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(setlistIndex), "");
+        MarkSetlistsDirty(ctx.ui);
+    }
+    for (const SetlistFolder &f : ctx.setlists.GetFolders())
+    {
+        if (ImGui::MenuItem((f.name + "##mv").c_str(), nullptr,
+                            sl->GetFolder() == f.name))
+        {
+            ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(setlistIndex),
+                                             f.name);
+            MarkSetlistsDirty(ctx.ui);
+        }
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("New Folder..."))
+    {
+        g_pendingMoveSetlist = setlistIndex;
+        ctx.ui.newFolderRequested = true;
+    }
+    ImGui::EndMenu();
+}
+
+/** One setlist row. `indent` pushes it under a folder. */
+void DrawSetlistCard(AppContext &ctx, int idx, float indent, bool showFolder)
+{
+    AppUiState &ui = ctx.ui;
+    Setlist *sl = ctx.setlists.GetSetlist(static_cast<size_t>(idx));
+    if (!sl)
+        return;
+
+    const float cardH = ImGui::GetTextLineHeight() * 2.0f + 22.0f;
+    ImGui::PushID(idx);
+    if (indent > 0.0f)
+        ImGui::Indent(indent);
+
+    const bool isLive = ctx.setlists.IsActive() &&
+                        ctx.setlists.GetActiveSetlistIndex() == idx;
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    const ImVec2 max(min.x + w, min.y + cardH);
+
+    const bool selected = ui.selectedSetlistIndex == idx;
+    const bool clicked = ImGui::Selectable(
+        "##card", selected, ImGuiSelectableFlags_AllowDoubleClick,
+        ImVec2(0, cardH));
+    const bool dbl = ImGui::IsItemHovered() &&
+                     ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+
+    // Drag this setlist to a folder.
+    if (ImGui::BeginDragDropSource())
+    {
+        ImGui::SetDragDropPayload(kPayloadSetlist, &idx, sizeof(idx));
+        ImGui::TextUnformatted(sl->GetName().c_str());
+        ImGui::EndDragDropSource();
+    }
+    if (ImGui::BeginDragDropTarget())
+    {
+        if (const ImGuiPayload *pl = ImGui::AcceptDragDropPayload(kPayloadLibrary))
+        {
+            const int libIdx = *static_cast<const int *>(pl->Data);
+            const auto &files = ctx.library.GetFiles();
+            if (libIdx >= 0 && libIdx < static_cast<int>(files.size()))
+            {
+                ctx.setlists.InsertItem(
+                    static_cast<size_t>(idx), sl->GetItemCount(),
+                    DisplayName(files[static_cast<size_t>(libIdx)].filename),
+                    files[static_cast<size_t>(libIdx)].fullPath);
+                MarkSetlistsDirty(ui);
+            }
+        }
+        else if (const ImGuiPayload *pl2 =
+                     ImGui::AcceptDragDropPayload(kPayloadSetlist))
+        {
+            // Dropping on a card puts the dragged setlist in this card's folder.
+            const int from = *static_cast<const int *>(pl2->Data);
+            if (from != idx &&
+                ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(from),
+                                                 sl->GetFolder()))
+                MarkSetlistsDirty(ui);
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float chipW = 0.0f;
+    if (isLive)
+        chipW = DrawChip(dl, max.x - 10.0f, min.y,
+                         ImGui::GetTextLineHeight() + 20.0f, "LIVE",
+                         Theme::Live) + 8.0f;
+    TextClipped(dl, ImVec2(min.x + 12.0f, min.y + 9.0f), w - 24.0f - chipW,
+                Col(Theme::Text), sl->GetName().c_str());
+
+    std::string sub = std::to_string(sl->GetItemCount()) +
+                      (sl->GetItemCount() == 1 ? " song" : " songs");
+    if (showFolder && !sl->GetFolder().empty())
+        sub = sl->GetFolder() + "  ·  " + sub;
+    TextClipped(dl,
+                ImVec2(min.x + 12.0f,
+                       min.y + 9.0f + ImGui::GetTextLineHeight() + 3.0f),
+                w - 24.0f, Col(Theme::TextDim), sub.c_str());
+
+    if (ImGui::BeginPopupContextItem("##slCtx"))
+    {
+        if (ImGui::MenuItem("Open"))
+        {
+            ui.selectedSetlistIndex = idx;
+            ui.selectedItemIndex = -1;
+            ui.setlistEditorOpen = true;
+        }
+        if (ImGui::MenuItem("Play", nullptr, false, sl->GetItemCount() > 0))
+        {
+            ui.selectedSetlistIndex = idx;
+            PlaySetlist(ctx, idx, 0);
+        }
+        if (ImGui::MenuItem("Duplicate"))
+        {
+            int copy = ctx.setlists.DuplicateSetlist(static_cast<size_t>(idx));
+            if (copy >= 0)
+            {
+                ui.selectedSetlistIndex = copy;
+                ui.selectedItemIndex = -1;
+                MarkSetlistsDirty(ui);
+            }
+        }
+        MoveToMenu(ctx, idx);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Delete..."))
+            g_requestDeleteSetlist = idx;
+        ImGui::EndPopup();
+    }
+
+    if (dbl && sl->GetItemCount() > 0)
+    {
+        ui.selectedSetlistIndex = idx;
+        PlaySetlist(ctx, idx, 0);
+    }
+    else if (clicked)
+    {
+        ui.selectedSetlistIndex = idx;
+        ui.selectedItemIndex = -1;
+        ui.setlistEditorOpen = true;
+    }
+
+    if (indent > 0.0f)
+        ImGui::Unindent(indent);
+    ImGui::PopID();
+}
+
+/** A collapsible folder header; also a drop target for setlists. */
+void DrawFolderRow(AppContext &ctx, int fi, int count)
+{
+    const SetlistFolder &folder = ctx.setlists.GetFolders()[static_cast<size_t>(fi)];
+    const float rowH = ImGui::GetFrameHeight() * 1.05f;
+
+    ImGui::PushID("folder");
+    ImGui::PushID(fi);
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+
+    const bool clicked = ImGui::Selectable("##folder", false, 0, ImVec2(0, rowH));
+    if (ImGui::BeginDragDropTarget())
+    {
+        if (const ImGuiPayload *pl = ImGui::AcceptDragDropPayload(kPayloadSetlist))
+        {
+            const int from = *static_cast<const int *>(pl->Data);
+            if (ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(from),
+                                                 folder.name))
+            {
+                ctx.setlists.SetFolderExpanded(static_cast<size_t>(fi), true);
+                MarkSetlistsDirty(ctx.ui);
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float cy = min.y + rowH * 0.5f;
+    DrawIcon(dl, folder.expanded ? Icon::Down : Icon::Next,
+             ImVec2(min.x + 12.0f, cy), 13.0f, Col(Theme::TextDim));
+    DrawIcon(dl, Icon::Folder, ImVec2(min.x + 34.0f, cy), 16.0f,
+             Col(Theme::Text));
+    const std::string countText = std::to_string(count);
+    const float countW = ImGui::CalcTextSize(countText.c_str()).x;
+    dl->AddText(ImVec2(min.x + w - 10.0f - countW,
+                       min.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f),
+                Col(Theme::TextDim), countText.c_str());
+    TextClipped(dl,
+                ImVec2(min.x + 52.0f,
+                       min.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f),
+                w - 52.0f - countW - 20.0f, Col(Theme::Text),
+                folder.name.c_str());
+
+    if (clicked)
+    {
+        ctx.setlists.SetFolderExpanded(static_cast<size_t>(fi), !folder.expanded);
+        MarkSetlistsDirty(ctx.ui);
+    }
+
+    if (ImGui::BeginPopupContextItem("##folderCtx"))
+    {
+        if (ImGui::MenuItem("New Setlist Here..."))
+        {
+            g_newSetlistFolder = folder.name;
+            ctx.ui.newSetlistRequested = true;
+        }
+        if (ImGui::MenuItem("Rename..."))
+            g_requestRenameFolder = fi;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Delete Folder..."))
+            g_requestDeleteFolder = fi;
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    ImGui::PopID();
 }
 
 void DrawSetlistListView(AppContext &ctx)
@@ -250,128 +485,135 @@ void DrawSetlistListView(AppContext &ctx)
     static char search[64] = "";
     const float h = ImGui::GetFrameHeight();
 
+    // Header: title + "New" menu
     const float rowX = ImGui::GetCursorPosX();
     const float rowW = ImGui::GetContentRegionAvail().x;
+    const float newW = ImGui::CalcTextSize("New").x + 44.0f;
     ImGui::AlignTextToFramePadding();
     PushTitleFont(1.05f);
     ImGui::TextUnformatted("Setlists");
     PopTitleFont();
-    ImGui::SameLine(rowX + rowW - h);
-    if (IconButton("##newSetlist", Icon::Plus, "New setlist", false, h))
-        ui.newSetlistRequested = true;
+    ImGui::SameLine(rowX + rowW - newW);
+    if (DropdownButton("##newMenuBtn", "New", newW, h))
+        ImGui::OpenPopup("##newMenu");
+    if (ImGui::BeginPopup("##newMenu"))
+    {
+        if (ImGui::MenuItem("New Setlist..."))
+        {
+            g_newSetlistFolder.clear();
+            ui.newSetlistRequested = true;
+        }
+        if (ImGui::MenuItem("New Folder..."))
+        {
+            g_pendingMoveSetlist = -1;
+            ui.newFolderRequested = true;
+        }
+        ImGui::EndPopup();
+    }
 
     SearchField("##slSearch", "Search setlists", search, sizeof(search),
                 ImGui::GetContentRegionAvail().x);
     ImGui::Spacing();
 
     ImGui::BeginChild("##slList", ImVec2(0, 0), ImGuiChildFlags_None);
-    const std::vector<int> order = SortedSetlistOrder(ctx.setlists);
-    const float cardH = ImGui::GetTextLineHeight() * 2.0f + 22.0f;
+    const bool searching = search[0] != '\0';
+    const int setlistCount = static_cast<int>(ctx.setlists.GetSetlistCount());
     bool any = false;
 
-    for (int idx : order)
+    if (searching)
     {
-        Setlist *sl = ctx.setlists.GetSetlist(static_cast<size_t>(idx));
-        if (!sl || !FuzzyMatch(sl->GetName().c_str(), search))
-            continue;
-        any = true;
+        // Flat results across all folders.
+        for (int idx = 0; idx < setlistCount; idx++)
+        {
+            const Setlist *sl = ctx.setlists.GetSetlist(static_cast<size_t>(idx));
+            if (!sl || !FuzzyMatch(sl->GetName().c_str(), search))
+                continue;
+            any = true;
+            DrawSetlistCard(ctx, idx, 0.0f, true);
+        }
+    }
+    else
+    {
+        const auto &folders = ctx.setlists.GetFolders();
+        for (int fi = 0; fi < static_cast<int>(folders.size()); fi++)
+        {
+            const std::string folderName = folders[static_cast<size_t>(fi)].name;
+            int count = 0;
+            for (int idx = 0; idx < setlistCount; idx++)
+                count += ctx.setlists.GetSetlist(static_cast<size_t>(idx))
+                                 ->GetFolder() == folderName
+                             ? 1
+                             : 0;
 
-        ImGui::PushID(idx);
-        const bool isLive = ctx.setlists.IsActive() &&
-                            ctx.setlists.GetActiveSetlistIndex() == idx;
-        const ImVec2 min = ImGui::GetCursorScreenPos();
-        const float w = ImGui::GetContentRegionAvail().x;
-        const ImVec2 max(min.x + w, min.y + cardH);
+            any = true;
+            DrawFolderRow(ctx, fi, count);
+            if (!ctx.setlists.GetFolders()[static_cast<size_t>(fi)].expanded)
+                continue;
 
-        const bool selected = ui.selectedSetlistIndex == idx;
-        const bool clicked = ImGui::Selectable(
-            "##card", selected, ImGuiSelectableFlags_AllowDoubleClick,
-            ImVec2(0, cardH));
-        const bool dbl = ImGui::IsItemHovered() &&
-                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+            if (count == 0)
+            {
+                ImGui::Indent(22.0f);
+                ImGui::TextDisabled("Drag setlists here");
+                ImGui::Unindent(22.0f);
+            }
+            for (int idx = 0; idx < setlistCount; idx++)
+            {
+                if (ctx.setlists.GetSetlist(static_cast<size_t>(idx))->GetFolder() ==
+                    folderName)
+                    DrawSetlistCard(ctx, idx, 14.0f, false);
+            }
+        }
 
+        for (int idx = 0; idx < setlistCount; idx++)
+        {
+            if (ctx.setlists.GetSetlist(static_cast<size_t>(idx))->GetFolder().empty())
+            {
+                any = true;
+                DrawSetlistCard(ctx, idx, 0.0f, false);
+            }
+        }
+    }
+
+    // Trailing area: drop target to take a setlist out of its folder.
+    {
+        const ImVec2 avail = ImGui::GetContentRegionAvail();
+        const ImVec2 zp = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(avail.x, (std::max)(avail.y, 48.0f)));
         if (ImGui::BeginDragDropTarget())
         {
-            if (const ImGuiPayload *pl =
-                    ImGui::AcceptDragDropPayload(kPayloadLibrary))
+            if (const ImGuiPayload *pl = ImGui::AcceptDragDropPayload(kPayloadSetlist))
             {
-                const int libIdx = *static_cast<const int *>(pl->Data);
-                const auto &files = ctx.library.GetFiles();
-                if (libIdx >= 0 && libIdx < static_cast<int>(files.size()))
-                {
-                    ctx.setlists.InsertItem(
-                        static_cast<size_t>(idx), sl->GetItemCount(),
-                        DisplayName(files[static_cast<size_t>(libIdx)].filename),
-                        files[static_cast<size_t>(libIdx)].fullPath);
+                const int from = *static_cast<const int *>(pl->Data);
+                if (ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(from), ""))
                     MarkSetlistsDirty(ui);
-                }
             }
             ImGui::EndDragDropTarget();
         }
 
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        float chipW = 0.0f;
-        if (isLive)
-            chipW = DrawChip(dl, max.x - 10.0f, min.y, ImGui::GetTextLineHeight() + 20.0f,
-                             "LIVE", Theme::Live) + 8.0f;
-        TextClipped(dl, ImVec2(min.x + 12.0f, min.y + 9.0f), w - 24.0f - chipW,
-                    Col(Theme::Text), sl->GetName().c_str());
-
-        std::string sub = sl->GetDate().empty() ? "No date"
-                                                : FormatDate(sl->GetDate());
-        sub += "  ·  " + std::to_string(sl->GetItemCount()) +
-               (sl->GetItemCount() == 1 ? " song" : " songs");
-        TextClipped(dl,
-                    ImVec2(min.x + 12.0f,
-                           min.y + 9.0f + ImGui::GetTextLineHeight() + 3.0f),
-                    w - 24.0f, Col(Theme::TextDim), sub.c_str());
-
-        if (ImGui::BeginPopupContextItem("##slCtx"))
+        const ImGuiPayload *dragged = ImGui::GetDragDropPayload();
+        if (dragged && dragged->IsDataType(kPayloadSetlist))
         {
-            if (ImGui::MenuItem("Open"))
+            const int from = *static_cast<const int *>(dragged->Data);
+            const Setlist *fromSl =
+                ctx.setlists.GetSetlist(static_cast<size_t>((std::max)(0, from)));
+            if (fromSl && !fromSl->GetFolder().empty())
             {
-                ui.selectedSetlistIndex = idx;
-                ui.selectedItemIndex = -1;
-                ui.setlistEditorOpen = true;
+                const char *msg = "Drop here to take it out of its folder";
+                const ImVec2 ts = ImGui::CalcTextSize(msg);
+                ImDrawList *dl = ImGui::GetWindowDrawList();
+                dl->AddRect(ImVec2(zp.x + 2.0f, zp.y + 4.0f),
+                            ImVec2(zp.x + avail.x - 2.0f, zp.y + 44.0f),
+                            Col(ImVec4(1, 1, 1, 0.18f)), 8.0f, 0, 1.5f);
+                TextClipped(dl, ImVec2(zp.x + (avail.x - (std::min)(ts.x, avail.x - 16.0f)) * 0.5f,
+                                       zp.y + 24.0f - ts.y * 0.5f),
+                            avail.x - 16.0f, Col(Theme::TextDim), msg);
             }
-            if (ImGui::MenuItem("Play", nullptr, false, sl->GetItemCount() > 0))
-            {
-                ui.selectedSetlistIndex = idx;
-                PlaySetlist(ctx, idx, 0);
-            }
-            if (ImGui::MenuItem("Duplicate"))
-            {
-                int copy = ctx.setlists.DuplicateSetlist(static_cast<size_t>(idx));
-                if (copy >= 0)
-                {
-                    ui.selectedSetlistIndex = copy;
-                    ui.selectedItemIndex = -1;
-                    MarkSetlistsDirty(ui);
-                }
-            }
-            ImGui::Separator();
-            if (ImGui::MenuItem("Delete..."))
-                g_requestDeleteSetlist = idx;
-            ImGui::EndPopup();
         }
-
-        if (dbl && sl->GetItemCount() > 0)
-        {
-            ui.selectedSetlistIndex = idx;
-            PlaySetlist(ctx, idx, 0);
-        }
-        else if (clicked)
-        {
-            ui.selectedSetlistIndex = idx;
-            ui.selectedItemIndex = -1;
-            ui.setlistEditorOpen = true;
-        }
-        ImGui::PopID();
     }
 
-    if (ctx.setlists.GetSetlistCount() == 0)
-        ImGui::TextDisabled("No setlists yet. Click + to create one.");
-    else if (!any)
+    if (setlistCount == 0 && ctx.setlists.GetFolders().empty())
+        ImGui::TextDisabled("No setlists yet. Use New to create one.");
+    else if (searching && !any)
         ImGui::TextDisabled("No setlists match your search.");
     ImGui::EndChild();
 }
@@ -390,12 +632,14 @@ void DrawSetlistEditor(AppContext &ctx, Setlist &sl)
                         ctx.setlists.GetActiveSetlistIndex() == sli;
 
     // Back + name
-    if (IconButton("##back", Icon::Back, "All setlists", false, h))
+    std::string backLabel = sl.GetFolder().empty() ? "Setlists" : sl.GetFolder();
+    if (backLabel.size() > 22)
+        backLabel = backLabel.substr(0, 20) + "...";
+    if (IconLabelButton("##back", Icon::Back, backLabel.c_str(), false, h))
     {
         ui.setlistEditorOpen = false;
         return;
     }
-    ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0f);
     std::string name = sl.GetName();
     PushTitleFont(1.1f);
@@ -406,66 +650,41 @@ void DrawSetlistEditor(AppContext &ctx, Setlist &sl)
     }
     PopTitleFont();
 
-    // Date
-    SectionLabel("SERVICE DATE");
-    std::string date = sl.GetDate();
-    const bool invalid = !date.empty() && !IsValidIsoDate(date);
-    const float dateW = ImGui::CalcTextSize("0000-00-00").x +
-                        ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f;
-    ImGui::SetNextItemWidth(dateW);
-    if (invalid)
-        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Danger);
-    if (InputTextStd("##slDate", date, ImGuiInputTextFlags_CharsDecimal))
-    {
-        if (date.size() > 10)
-            date.resize(10);
-        sl.SetDate(date);
-        MarkSetlistsDirty(ui);
-    }
-    if (invalid)
-        ImGui::PopStyleColor();
-    TooltipIfHovered("YYYY-MM-DD");
-    ImGui::SameLine();
-    if (SecondaryButton("Today", ImVec2(0, h)))
-    {
-        sl.SetDate(TodayIso());
-        MarkSetlistsDirty(ui);
-    }
-    if (!date.empty() && !invalid)
-    {
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", FormatDate(date).c_str());
-    }
-
     ImGui::Spacing();
 
     // Actions
     ImGui::BeginDisabled(sl.GetItemCount() == 0);
-    if (IconLabelButton("##play", Icon::Play, isLive ? "Restart" : "Play setlist",
-                        true, h))
+    if (IconLabelButton("##play", Icon::Play, "Play setlist", true, h))
         PlaySetlist(ctx, sli, 0);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (IconButton("##dup", Icon::Copy, "Duplicate setlist", false, h))
+    if (IconButton("##more", Icon::More, "More actions", false, h))
+        ImGui::OpenPopup("##setlistMore");
+    bool duplicated = false;
+    if (ImGui::BeginPopup("##setlistMore"))
     {
-        int copy = ctx.setlists.DuplicateSetlist(static_cast<size_t>(sli));
-        if (copy >= 0)
+        if (ImGui::MenuItem("Duplicate Setlist"))
         {
-            ui.selectedSetlistIndex = copy;
-            ui.selectedItemIndex = -1;
-            MarkSetlistsDirty(ui);
-            return;
+            int copy = ctx.setlists.DuplicateSetlist(static_cast<size_t>(sli));
+            if (copy >= 0)
+            {
+                ui.selectedSetlistIndex = copy;
+                ui.selectedItemIndex = -1;
+                MarkSetlistsDirty(ui);
+                duplicated = true;
+            }
         }
+        MoveToMenu(ctx, sli);
+        if (ImGui::MenuItem("Clear Songs...", nullptr, false,
+                            sl.GetItemCount() > 0))
+            g_requestClearSetlist = sli;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Delete Setlist..."))
+            g_requestDeleteSetlist = sli;
+        ImGui::EndPopup();
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(sl.GetItemCount() == 0);
-    if (SubtleButton("Clear", ImVec2(0, h)))
-        g_requestClearSetlist = sli;
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (SubtleButton("Delete", ImVec2(0, h)))
-        g_requestDeleteSetlist = sli;
+    if (duplicated)
+        return;
 
     ImGui::Spacing();
     SectionLabel("SONGS");
@@ -679,87 +898,6 @@ void DrawSetlistEditor(AppContext &ctx, Setlist &sl)
 }
 
 // -----------------------------------------------------------------------------
-// Pages tab (thumbnails)
-// -----------------------------------------------------------------------------
-
-void DrawPagesTab(AppContext &ctx)
-{
-    PdfViewer &viewer = ctx.viewer;
-    if (!viewer.IsLoaded())
-    {
-        ImGui::Spacing();
-        ImGui::TextDisabled("Open a PDF to see its pages.");
-        return;
-    }
-
-    viewer.UpdateThumbnails(2);
-
-    ImGui::AlignTextToFramePadding();
-    PushTitleFont(1.05f);
-    ImGui::TextUnformatted("Pages");
-    PopTitleFont();
-    ImGui::SameLine();
-    ImGui::TextDisabled("%d", viewer.GetPageCount());
-    ImGui::Spacing();
-
-    static std::string lastFile;
-    static int lastPage = -1;
-    if (lastFile != viewer.GetFilepath())
-    {
-        lastFile = viewer.GetFilepath();
-        lastPage = -1;
-    }
-
-    ImGui::BeginChild("##pages", ImVec2(0, 0), ImGuiChildFlags_None);
-    const float availW = ImGui::GetContentRegionAvail().x;
-    const float thumbW = std::clamp(availW - 36.0f, 80.0f, 200.0f);
-    const int current = viewer.GetCurrentPage();
-
-    for (int p = 0; p < viewer.GetPageCount(); p++)
-    {
-        const PdfViewer::Thumbnail &t = viewer.GetThumbnail(p);
-        const float aspect = (t.texture && t.height > 0)
-                                 ? static_cast<float>(t.width) / static_cast<float>(t.height)
-                                 : 0.773f;
-        const float thumbH = thumbW / aspect;
-        const float labelH = ImGui::GetTextLineHeight();
-        const float rowH = thumbH + labelH + 26.0f;
-
-        ImGui::PushID(p);
-        if (p == current && lastPage != current)
-            ImGui::SetScrollHereY(0.35f);
-
-        const ImVec2 min = ImGui::GetCursorScreenPos();
-        if (ImGui::Selectable("##pg", p == current, 0, ImVec2(0, rowH)))
-            viewer.GoToPage(p);
-
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        const ImVec2 imgMin(min.x + (availW - thumbW) * 0.5f, min.y + 10.0f);
-        const ImVec2 imgMax(imgMin.x + thumbW, imgMin.y + thumbH);
-        if (t.texture)
-        {
-            dl->AddImage((ImTextureID)(void *)(uintptr_t)t.texture, imgMin, imgMax);
-        }
-        else
-        {
-            dl->AddRectFilled(imgMin, imgMax, Col(ImVec4(1, 1, 1, 0.06f)), 2.0f);
-        }
-        dl->AddRect(imgMin, imgMax,
-                    Col(p == current ? Theme::Accent : ImVec4(1, 1, 1, 0.12f)),
-                    2.0f, 0, p == current ? 2.0f : 1.0f);
-
-        const std::string label = std::to_string(p + 1);
-        const ImVec2 ls = ImGui::CalcTextSize(label.c_str());
-        dl->AddText(ImVec2(min.x + (availW - ls.x) * 0.5f, imgMax.y + 6.0f),
-                    Col(p == current ? Theme::AccentHover : Theme::TextDim),
-                    label.c_str());
-        ImGui::PopID();
-    }
-    lastPage = current;
-    ImGui::EndChild();
-}
-
-// -----------------------------------------------------------------------------
 // Modals
 // -----------------------------------------------------------------------------
 
@@ -789,12 +927,14 @@ void DrawModals(AppContext &ctx)
         }
         const bool enter = InputTextStd("##newName", newName,
                                         ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::TextDisabled("Leave blank for a default name. The service date "
-                            "defaults to the next Sunday.");
+        ImGui::TextDisabled("Leave blank for a default name.");
         ImGui::Spacing();
         if (PrimaryButton("Create", ImVec2(120.0f, 0.0f)) || enter)
         {
             size_t idx = ctx.setlists.CreateSetlist(newName);
+            if (!g_newSetlistFolder.empty())
+                ctx.setlists.MoveSetlistToFolder(idx, g_newSetlistFolder);
+            g_newSetlistFolder.clear();
             ui.selectedSetlistIndex = static_cast<int>(idx);
             ui.selectedItemIndex = -1;
             ui.setlistEditorOpen = true;
@@ -804,7 +944,135 @@ void DrawModals(AppContext &ctx)
         }
         ImGui::SameLine();
         if (SecondaryButton("Cancel", ImVec2(120.0f, 0.0f)))
+        {
+            g_newSetlistFolder.clear();
             ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    // --- New folder ---
+    static std::string folderName;
+    static bool focusFolder = false;
+    if (ui.newFolderRequested)
+    {
+        ui.newFolderRequested = false;
+        folderName.clear();
+        focusFolder = true;
+        ImGui::OpenPopup("New Folder");
+    }
+    if (ImGui::BeginPopupModal("New Folder", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        SectionLabel("FOLDER NAME");
+        ImGui::SetNextItemWidth(320.0f);
+        if (focusFolder)
+        {
+            ImGui::SetKeyboardFocusHere();
+            focusFolder = false;
+        }
+        const bool enter = InputTextStd("##newFolder", folderName,
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::Spacing();
+        if (PrimaryButton("Create", ImVec2(120.0f, 0.0f)) || enter)
+        {
+            const int fi = ctx.setlists.CreateFolder(folderName);
+            if (g_pendingMoveSetlist >= 0)
+                ctx.setlists.MoveSetlistToFolder(
+                    static_cast<size_t>(g_pendingMoveSetlist),
+                    ctx.setlists.GetFolders()[static_cast<size_t>(fi)].name);
+            g_pendingMoveSetlist = -1;
+            MarkSetlistsDirty(ui);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (SecondaryButton("Cancel", ImVec2(120.0f, 0.0f)))
+        {
+            g_pendingMoveSetlist = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    // --- Rename folder ---
+    static int renameFolderIndex = -1;
+    static std::string renameFolderName;
+    static bool focusRename = false;
+    if (g_requestRenameFolder >= 0)
+    {
+        renameFolderIndex = g_requestRenameFolder;
+        g_requestRenameFolder = -1;
+        const auto &folders = ctx.setlists.GetFolders();
+        renameFolderName =
+            renameFolderIndex < static_cast<int>(folders.size())
+                ? folders[static_cast<size_t>(renameFolderIndex)].name
+                : "";
+        focusRename = true;
+        ImGui::OpenPopup("Rename Folder");
+    }
+    if (ImGui::BeginPopupModal("Rename Folder", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        SectionLabel("FOLDER NAME");
+        ImGui::SetNextItemWidth(320.0f);
+        if (focusRename)
+        {
+            ImGui::SetKeyboardFocusHere();
+            focusRename = false;
+        }
+        const bool enter = InputTextStd("##renameFolder", renameFolderName,
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::Spacing();
+        if (PrimaryButton("Rename", ImVec2(120.0f, 0.0f)) || enter)
+        {
+            if (ctx.setlists.RenameFolder(static_cast<size_t>(renameFolderIndex),
+                                          renameFolderName))
+                MarkSetlistsDirty(ui);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (SecondaryButton("Cancel", ImVec2(120.0f, 0.0f)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    // --- Delete folder ---
+    static int deleteFolderIndex = -1;
+    if (g_requestDeleteFolder >= 0)
+    {
+        deleteFolderIndex = g_requestDeleteFolder;
+        g_requestDeleteFolder = -1;
+        ImGui::OpenPopup("Delete Folder");
+    }
+    if (ImGui::BeginPopupModal("Delete Folder", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        const auto &folders = ctx.setlists.GetFolders();
+        if (deleteFolderIndex < 0 ||
+            deleteFolderIndex >= static_cast<int>(folders.size()))
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        else
+        {
+            ImGui::Text("Delete folder \"%s\"?",
+                        folders[static_cast<size_t>(deleteFolderIndex)].name.c_str());
+            ImGui::TextDisabled("Its setlists are kept and moved out of the folder.");
+            ImGui::Spacing();
+            if (DangerButton("Delete", ImVec2(120.0f, 0.0f)))
+            {
+                ctx.setlists.RemoveFolder(static_cast<size_t>(deleteFolderIndex));
+                MarkSetlistsDirty(ui);
+                deleteFolderIndex = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (SecondaryButton("Cancel", ImVec2(120.0f, 0.0f)))
+            {
+                deleteFolderIndex = -1;
+                ImGui::CloseCurrentPopup();
+            }
+        }
         ImGui::EndPopup();
     }
 
@@ -923,16 +1191,16 @@ void RenderSidebar(AppContext &ctx, const Layout &l)
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    static const char *kTabs[] = {"Library", "Setlists", "Pages"};
+    static const char *kTabs[] = {"Songs", "Setlists"};
     int tab = static_cast<int>(ui.sidebarTab);
-    if (SegmentedControl("##sidebarTabs", kTabs, 3, &tab,
+    if (SegmentedControl("##sidebarTabs", kTabs, 2, &tab,
                          ImGui::GetContentRegionAvail().x))
         ui.sidebarTab = static_cast<SidebarTab>(tab);
     ImGui::Spacing();
 
     switch (ui.sidebarTab)
     {
-    case SidebarTab::Library:
+    case SidebarTab::Songs:
         DrawLibraryTab(ctx);
         break;
     case SidebarTab::Setlists:
@@ -947,11 +1215,83 @@ void RenderSidebar(AppContext &ctx, const Layout &l)
         }
         break;
     }
-    case SidebarTab::Pages:
-        DrawPagesTab(ctx);
-        break;
     }
 
     DrawModals(ctx);
+    ImGui::End();
+}
+
+// =============================================================================
+// Page thumbnail strip
+// =============================================================================
+
+void RenderPageStrip(AppContext &ctx, const Layout &l)
+{
+    PdfViewer &viewer = ctx.viewer;
+    if (l.stripW <= 0.0f || !viewer.IsLoaded() || l.BodyH() < 80.0f)
+        return;
+
+    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.BodyY()));
+    ImGui::SetNextWindowSize(ImVec2(l.stripW, l.BodyH()));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Window);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 10.0f));
+    ImGui::Begin("##PageStrip", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    viewer.UpdateThumbnails(2);
+
+    static std::string lastFile;
+    static int lastPage = -1;
+    if (lastFile != viewer.GetFilepath())
+    {
+        lastFile = viewer.GetFilepath();
+        lastPage = -1;
+    }
+
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float thumbW = (std::max)(40.0f, availW - 8.0f);
+    const int current = viewer.GetCurrentPage();
+
+    for (int p = 0; p < viewer.GetPageCount(); p++)
+    {
+        const PdfViewer::Thumbnail &t = viewer.GetThumbnail(p);
+        const float aspect = (t.texture && t.height > 0)
+                                 ? static_cast<float>(t.width) / static_cast<float>(t.height)
+                                 : 0.773f;
+        const float thumbH = thumbW / aspect;
+        const float rowH = thumbH + ImGui::GetTextLineHeight() + 20.0f;
+
+        ImGui::PushID(p);
+        if (p == current && lastPage != current)
+            ImGui::SetScrollHereY(0.35f);
+
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        if (ImGui::Selectable("##pg", p == current, 0, ImVec2(0, rowH)))
+            viewer.GoToPage(p);
+
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        const ImVec2 imgMin(min.x + (availW - thumbW) * 0.5f, min.y + 6.0f);
+        const ImVec2 imgMax(imgMin.x + thumbW, imgMin.y + thumbH);
+        if (t.texture)
+            dl->AddImage((ImTextureID)(void *)(uintptr_t)t.texture, imgMin, imgMax);
+        else
+            dl->AddRectFilled(imgMin, imgMax, Col(ImVec4(1, 1, 1, 0.06f)), 2.0f);
+        dl->AddRect(imgMin, imgMax,
+                    Col(p == current ? Theme::Accent : ImVec4(1, 1, 1, 0.12f)),
+                    2.0f, 0, p == current ? 2.0f : 1.0f);
+
+        const std::string label = std::to_string(p + 1);
+        const ImVec2 ls = ImGui::CalcTextSize(label.c_str());
+        dl->AddText(ImVec2(min.x + (availW - ls.x) * 0.5f, imgMax.y + 4.0f),
+                    Col(p == current ? Theme::AccentHover : Theme::TextDim),
+                    label.c_str());
+        ImGui::PopID();
+    }
+    lastPage = current;
+
     ImGui::End();
 }

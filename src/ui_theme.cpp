@@ -150,6 +150,14 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
         dl->AddPolyline(pts, 3, col, 0, t);
         break;
     }
+    case Icon::Down:
+    {
+        const ImVec2 pts[3] = {ImVec2(c.x - s * 0.6f, c.y - s * 0.3f),
+                               ImVec2(c.x, c.y + s * 0.35f),
+                               ImVec2(c.x + s * 0.6f, c.y - s * 0.3f)};
+        dl->AddPolyline(pts, 3, col, 0, t);
+        break;
+    }
     case Icon::Back:
     {
         dl->AddLine(ImVec2(c.x + s * 0.65f, c.y), ImVec2(c.x - s * 0.65f, c.y),
@@ -164,10 +172,6 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
         dl->AddLine(ImVec2(c.x - s * 0.6f, c.y), ImVec2(c.x + s * 0.6f, c.y),
                     col, t);
         dl->AddLine(ImVec2(c.x, c.y - s * 0.6f), ImVec2(c.x, c.y + s * 0.6f),
-                    col, t);
-        break;
-    case Icon::Minus:
-        dl->AddLine(ImVec2(c.x - s * 0.6f, c.y), ImVec2(c.x + s * 0.6f, c.y),
                     col, t);
         break;
     case Icon::Close:
@@ -186,12 +190,11 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
                           ImVec2(c.x + s * 0.5f, c.y + s * 0.5f), col, 2.0f);
         break;
     case Icon::Sidebar:
-    case Icon::Inspector:
     {
         ImVec2 a(c.x - s * 0.8f, c.y - s * 0.65f);
         ImVec2 b(c.x + s * 0.8f, c.y + s * 0.65f);
         dl->AddRect(a, b, col, 3.0f, 0, t);
-        float lx = icon == Icon::Sidebar ? c.x - s * 0.25f : c.x + s * 0.25f;
+        float lx = c.x - s * 0.25f;
         dl->AddLine(ImVec2(lx, a.y), ImVec2(lx, b.y), col, t);
         break;
     }
@@ -222,13 +225,6 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
             }
         break;
     }
-    case Icon::Refresh:
-        dl->PathArcTo(c, s * 0.62f, -0.4f, 4.6f);
-        dl->PathStroke(col, 0, t);
-        dl->AddTriangleFilled(ImVec2(c.x + s * 0.62f, c.y - s * 0.62f),
-                              ImVec2(c.x + s * 0.95f, c.y - s * 0.05f),
-                              ImVec2(c.x + s * 0.15f, c.y - s * 0.15f), col);
-        break;
     case Icon::Folder:
     {
         ImVec2 a(c.x - s * 0.8f, c.y - s * 0.5f);
@@ -238,29 +234,10 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
                     ImVec2(b.x, c.y - s * 0.15f), col, t);
         break;
     }
-    case Icon::FitPage:
-        dl->AddRect(ImVec2(c.x - s * 0.5f, c.y - s * 0.75f),
-                    ImVec2(c.x + s * 0.5f, c.y + s * 0.75f), col, 2.0f, 0, t);
-        break;
-    case Icon::FitWidth:
-        dl->AddLine(ImVec2(c.x - s * 0.8f, c.y - s * 0.7f),
-                    ImVec2(c.x - s * 0.8f, c.y + s * 0.7f), col, t);
-        dl->AddLine(ImVec2(c.x + s * 0.8f, c.y - s * 0.7f),
-                    ImVec2(c.x + s * 0.8f, c.y + s * 0.7f), col, t);
-        dl->AddLine(ImVec2(c.x - s * 0.6f, c.y), ImVec2(c.x + s * 0.6f, c.y),
-                    col, t);
-        dl->AddTriangleFilled(ImVec2(c.x - s * 0.62f, c.y),
-                              ImVec2(c.x - s * 0.25f, c.y - s * 0.28f),
-                              ImVec2(c.x - s * 0.25f, c.y + s * 0.28f), col);
-        dl->AddTriangleFilled(ImVec2(c.x + s * 0.62f, c.y),
-                              ImVec2(c.x + s * 0.25f, c.y - s * 0.28f),
-                              ImVec2(c.x + s * 0.25f, c.y + s * 0.28f), col);
-        break;
-    case Icon::Copy:
-        dl->AddRect(ImVec2(c.x - s * 0.25f, c.y - s * 0.25f),
-                    ImVec2(c.x + s * 0.7f, c.y + s * 0.7f), col, 2.0f, 0, t);
-        dl->AddRect(ImVec2(c.x - s * 0.7f, c.y - s * 0.7f),
-                    ImVec2(c.x + s * 0.25f, c.y + s * 0.25f), col, 2.0f, 0, t);
+    case Icon::More:
+        for (int i = -1; i <= 1; i++)
+            dl->AddCircleFilled(ImVec2(c.x + i * s * 0.55f, c.y),
+                                (std::max)(1.5f, size * 0.08f), col);
         break;
     }
 }
@@ -330,6 +307,33 @@ bool IconLabelButton(const char *id, Icon icon, const char *label,
     dl->AddText(ImVec2(pos.x + pad + height * 0.5f + 8.0f,
                        pos.y + (height - textSize.y) * 0.5f),
                 fg, label);
+    return clicked;
+}
+
+bool DropdownButton(const char *id, const char *label, float width,
+                    float height)
+{
+    if (height <= 0.0f)
+        height = ImGui::GetFrameHeight();
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
+    ImVec4 bg = ImVec4(0.165f, 0.173f, 0.196f, 1);
+    if (ImGui::IsItemActive())
+        bg = ImVec4(0.25f, 0.264f, 0.3f, 1);
+    else if (ImGui::IsItemHovered())
+        bg = ImVec4(0.215f, 0.226f, 0.256f, 1);
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), U32(bg),
+                      ImGui::GetStyle().FrameRounding);
+    const ImVec2 ts = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2(pos.x + 12.0f, pos.y + (height - ts.y) * 0.5f),
+                U32(Theme::Text), label);
+    const float cx = pos.x + width - 14.0f;
+    const float cy = pos.y + height * 0.5f;
+    dl->AddTriangleFilled(ImVec2(cx - 4.0f, cy - 2.0f),
+                          ImVec2(cx + 4.0f, cy - 2.0f), ImVec2(cx, cy + 3.0f),
+                          U32(Theme::TextDim));
     return clicked;
 }
 

@@ -256,6 +256,8 @@ bool LoadUiSettings(AppUiState &uiState)
             uiState.sidebarVisible = value == "1";
         else if (key == "notesVisible" || key == "inspectorVisible")
             uiState.inspectorVisible = value == "1";
+        else if (key == "pageStrip")
+            uiState.showPageStrip = value == "1";
         else if (key == "perfShowNotes")
             uiState.perfShowNotes = value == "1";
         else if (key == "perfShowNextUp")
@@ -314,6 +316,7 @@ bool SaveUiSettings(const AppUiState &uiState)
     out << "PDF_MANAGER_UI_V1\n";
     out << "sidebarVisible=" << (uiState.sidebarVisible ? 1 : 0) << "\n";
     out << "inspectorVisible=" << (uiState.inspectorVisible ? 1 : 0) << "\n";
+    out << "pageStrip=" << (uiState.showPageStrip ? 1 : 0) << "\n";
     out << "perfShowNotes=" << (uiState.perfShowNotes ? 1 : 0) << "\n";
     out << "perfShowNextUp=" << (uiState.perfShowNextUp ? 1 : 0) << "\n";
     out << "fitMode=" << (uiState.fitMode == FitMode::Width ? "width" : "page")

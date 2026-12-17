@@ -19,12 +19,6 @@ static const float SPLITTER_HIT = 8.0f;
 static bool g_draggingSidebar = false;
 static bool g_draggingInspector = false;
 
-#ifdef __APPLE__
-#define SC(key) "Cmd+" key
-#else
-#define SC(key) "Ctrl+" key
-#endif
-
 // =============================================================================
 // Layout
 // =============================================================================
@@ -35,7 +29,6 @@ Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport)
     l.origin = viewport->WorkPos;
     l.size = viewport->WorkSize;
     l.toolbarH = ImGui::GetFrameHeight() + 18.0f;
-    l.statusH = ImGui::GetTextLineHeight() + 12.0f;
 
     if (ctx.ui.sidebarVisible)
         l.sidebarW = (std::max)(220.0f, l.size.x * ctx.ui.sidebarWidthRatio);
@@ -46,14 +39,20 @@ Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport)
         l.inspectorW =
             (std::max)(240.0f, l.size.x * ctx.ui.inspectorWidthRatio);
 
+    if (ctx.ui.showPageStrip && ctx.viewer.IsLoaded())
+        l.stripW = 130.0f;
+
     // Never let the side panels swallow the page.
     const float minCanvas = 280.0f;
-    float overflow = l.sidebarW + l.inspectorW + minCanvas - l.size.x;
+    float overflow = l.sidebarW + l.stripW + l.inspectorW + minCanvas - l.size.x;
     if (overflow > 0.0f)
     {
-        float cutInspector = (std::min)(overflow, l.inspectorW);
-        l.inspectorW -= cutInspector;
-        overflow -= cutInspector;
+        float cut = (std::min)(overflow, l.inspectorW);
+        l.inspectorW -= cut;
+        overflow -= cut;
+        cut = (std::min)(overflow, l.stripW);
+        l.stripW -= cut;
+        overflow -= cut;
         l.sidebarW = (std::max)(0.0f, l.sidebarW - overflow);
     }
     return l;
@@ -79,12 +78,13 @@ static void RenderMainMenuBar(AppContext &ctx)
         ImGui::Separator();
         if (ImGui::MenuItem("Save Setlists", SC("S")))
             SaveSetlistsNow(ctx);
-        if (ImGui::MenuItem("Reload Setlists from Disk"))
-            LoadSetlistsNow(ctx);
         ImGui::Separator();
         if (ImGui::MenuItem("Close PDF", nullptr, false,
                             ctx.viewer.IsLoaded()))
             CloseDocument(ctx);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Preferences...", SC(",")))
+            ui.settingsOpen = true;
         ImGui::EndMenu();
     }
 
@@ -92,8 +92,9 @@ static void RenderMainMenuBar(AppContext &ctx)
     {
         ImGui::MenuItem("Library Sidebar", SC("B"), &ui.sidebarVisible);
         ImGui::MenuItem("Song Details", SC("I"), &ui.inspectorVisible);
-        ImGui::Separator();
         const bool hasDoc = ctx.viewer.IsLoaded();
+        ImGui::MenuItem("Page Thumbnails", nullptr, &ui.showPageStrip, hasDoc);
+        ImGui::Separator();
         if (ImGui::MenuItem("Zoom In", SC("+"), false, hasDoc))
             ctx.viewer.ZoomIn();
         if (ImGui::MenuItem("Zoom Out", SC("-"), false, hasDoc))
@@ -126,6 +127,13 @@ static void RenderMainMenuBar(AppContext &ctx)
             ui.setlistEditorOpen = false;
             ui.newSetlistRequested = true;
         }
+        if (ImGui::MenuItem("New Folder..."))
+        {
+            ui.sidebarVisible = true;
+            ui.sidebarTab = SidebarTab::Setlists;
+            ui.setlistEditorOpen = false;
+            ui.newFolderRequested = true;
+        }
         const bool hasSel =
             ctx.setlists.GetSetlist(static_cast<size_t>(
                 (std::max)(0, ui.selectedSetlistIndex))) != nullptr &&
@@ -149,12 +157,23 @@ static void RenderMainMenuBar(AppContext &ctx)
         ImGui::EndMenu();
     }
 
-    if (ImGui::BeginMenu("Settings"))
+    // Save state, right-aligned in the menu bar.
+    const char *saveText = nullptr;
+    ImVec4 saveColor = Theme::TextDim;
+    if (ui.saveStatusVisible)
     {
-        if (ImGui::MenuItem("Preferences..."))
-            ui.settingsOpen = true;
-        ImGui::MenuItem("Auto-save Setlists", nullptr, &ui.autoSaveSetlists);
-        ImGui::EndMenu();
+        saveText = ui.saveStatusOk ? "Setlists saved" : "Save failed";
+        saveColor = ui.saveStatusOk ? Theme::Live : Theme::Danger;
+    }
+    else if (ui.setlistsDirty)
+    {
+        saveText = ui.autoSaveSetlists ? "Saving..." : "Unsaved changes";
+    }
+    if (saveText)
+    {
+        const float tw = ImGui::CalcTextSize(saveText).x;
+        ImGui::SameLine(ImGui::GetWindowWidth() - tw - 16.0f);
+        ImGui::TextColored(saveColor, "%s", saveText);
     }
 
     ImGui::EndMainMenuBar();
@@ -250,6 +269,8 @@ static void HandleGlobalShortcuts(AppContext &ctx)
 
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O))
         OpenLibraryFolder(ctx);
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma))
+        ui.settingsOpen = true;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B))
         ui.sidebarVisible = !ui.sidebarVisible;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_I))
@@ -337,9 +358,9 @@ void RenderApp(AppContext &ctx)
         const Layout layout = ComputeLayout(ctx, viewport);
         RenderToolbar(ctx, layout);
         RenderSidebar(ctx, layout);
+        RenderPageStrip(ctx, layout);
         RenderCanvas(ctx, layout);
         RenderInspector(ctx, layout);
-        RenderStatusBar(ctx, layout);
         RenderSplitters(ctx, layout);
     }
 

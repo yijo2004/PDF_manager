@@ -20,9 +20,8 @@ enum class FitMode
 
 enum class SidebarTab
 {
-    Library = 0,
-    Setlists = 1,
-    Pages = 2
+    Songs = 0,
+    Setlists = 1
 };
 
 struct AppUiState
@@ -30,7 +29,8 @@ struct AppUiState
     // Panels
     bool sidebarVisible = true;
     bool inspectorVisible = true;
-    SidebarTab sidebarTab = SidebarTab::Library;
+    SidebarTab sidebarTab = SidebarTab::Songs;
+    bool showPageStrip = false;
     bool settingsOpen = false;
     FitMode fitMode = FitMode::Page;
     float sidebarWidthRatio = 0.24f;
@@ -38,7 +38,7 @@ struct AppUiState
 
     // Preferences
     bool autoSaveSetlists = true;
-    bool restoreLastSession = false;
+    bool restoreLastSession = true;
     AppFontMode fontMode = AppFontMode::Auto;
     int fontSizePx = 22;
     AppFontMode activeFontMode = AppFontMode::Auto;
@@ -52,6 +52,7 @@ struct AppUiState
     int selectedItemIndex = -1;
     bool setlistEditorOpen = false;
     bool newSetlistRequested = false;
+    bool newFolderRequested = false;
     int lastActiveSetlist = -1;
     int lastActiveItem = -1;
 

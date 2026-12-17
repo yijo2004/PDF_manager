@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -20,29 +19,6 @@
 #endif
 
 Setlist::Setlist(const std::string &name) : m_name(name) {}
-
-static std::string NextSundayIso()
-{
-    std::time_t now = std::time(nullptr);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &now);
-#else
-    localtime_r(&now, &local);
-#endif
-    // Today counts when it is Sunday; otherwise move to the coming Sunday.
-    const int daysAhead = (7 - local.tm_wday) % 7;
-    local.tm_mday += daysAhead;
-    std::mktime(&local);
-    char buf[16];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
-    return buf;
-}
-
-bool Setlist::AddItem(const PdfEntry &entry)
-{
-    return AddItem(entry.filename, entry.fullPath);
-}
 
 bool Setlist::AddItem(const std::string &name, const std::string &fullPath)
 {
@@ -93,15 +69,6 @@ void Setlist::Clear()
     m_items.clear();
 }
 
-static const std::string EMPTY_STRING;
-
-const std::string &Setlist::GetItemNotes(size_t index) const
-{
-    if (index >= m_items.size())
-        return EMPTY_STRING;
-    return m_items[index].notes;
-}
-
 void Setlist::SetItemNotes(size_t index, const std::string &notes)
 {
     if (index < m_items.size())
@@ -117,8 +84,92 @@ size_t SetlistManager::CreateSetlist(const std::string &name)
     }
 
     m_setlists.emplace_back(finalName);
-    m_setlists.back().SetDate(NextSundayIso());
     return m_setlists.size() - 1;
+}
+
+static std::string UniqueFolderName(const std::vector<SetlistFolder> &folders,
+                                    const std::string &requested,
+                                    int ignoreIndex = -1)
+{
+    std::string base = requested.empty() ? "New Folder" : requested;
+    std::string candidate = base;
+    for (int n = 2;; n++)
+    {
+        bool taken = false;
+        for (size_t i = 0; i < folders.size(); i++)
+        {
+            if (static_cast<int>(i) != ignoreIndex && folders[i].name == candidate)
+                taken = true;
+        }
+        if (!taken)
+            return candidate;
+        candidate = base + " " + std::to_string(n);
+    }
+}
+
+int SetlistManager::CreateFolder(const std::string &name)
+{
+    SetlistFolder folder;
+    folder.name = UniqueFolderName(m_folders, name);
+    m_folders.push_back(folder);
+    return static_cast<int>(m_folders.size()) - 1;
+}
+
+bool SetlistManager::RenameFolder(size_t index, const std::string &name)
+{
+    if (index >= m_folders.size() || name.empty())
+        return false;
+
+    const std::string oldName = m_folders[index].name;
+    const std::string newName =
+        UniqueFolderName(m_folders, name, static_cast<int>(index));
+    m_folders[index].name = newName;
+    for (Setlist &setlist : m_setlists)
+    {
+        if (setlist.GetFolder() == oldName)
+            setlist.SetFolder(newName);
+    }
+    return true;
+}
+
+bool SetlistManager::RemoveFolder(size_t index)
+{
+    if (index >= m_folders.size())
+        return false;
+
+    const std::string name = m_folders[index].name;
+    for (Setlist &setlist : m_setlists)
+    {
+        if (setlist.GetFolder() == name)
+            setlist.SetFolder("");
+    }
+    m_folders.erase(m_folders.begin() + static_cast<std::ptrdiff_t>(index));
+    return true;
+}
+
+void SetlistManager::SetFolderExpanded(size_t index, bool expanded)
+{
+    if (index < m_folders.size())
+        m_folders[index].expanded = expanded;
+}
+
+bool SetlistManager::MoveSetlistToFolder(size_t setlistIndex,
+                                         const std::string &folder)
+{
+    Setlist *setlist = GetSetlist(setlistIndex);
+    if (!setlist)
+        return false;
+
+    if (!folder.empty())
+    {
+        bool exists = false;
+        for (const SetlistFolder &f : m_folders)
+            exists = exists || f.name == folder;
+        if (!exists)
+            return false;
+    }
+    setlist->SetFolder(folder);
+    return true;
 }
 
 int SetlistManager::DuplicateSetlist(size_t index)
@@ -133,6 +184,8 @@ int SetlistManager::DuplicateSetlist(size_t index)
                       std::move(copy));
     if (m_activeSetlistIndex >= static_cast<int>(newIndex))
         m_activeSetlistIndex++;
+    if (m_lastPlayedSetlist >= static_cast<int>(newIndex))
+        m_lastPlayedSetlist++;
     return static_cast<int>(newIndex);
 }
 
@@ -187,6 +240,11 @@ bool SetlistManager::RemoveSetlist(size_t index)
     {
         m_activeSetlistIndex--;
     }
+
+    if (static_cast<int>(index) == m_lastPlayedSetlist)
+        m_lastPlayedSetlist = -1;
+    else if (static_cast<int>(index) < m_lastPlayedSetlist)
+        m_lastPlayedSetlist--;
 
     m_setlists.erase(m_setlists.begin() + static_cast<std::ptrdiff_t>(index));
     return true;
@@ -298,6 +356,11 @@ bool SetlistManager::ActivateSetlist(size_t index, PdfViewer &viewer)
 
 void SetlistManager::Deactivate()
 {
+    if (m_activeSetlistIndex >= 0)
+    {
+        m_lastPlayedSetlist = m_activeSetlistIndex;
+        m_lastPlayedItem = (std::max)(0, m_activeItemIndex);
+    }
     m_activeSetlistIndex = -1;
     m_activeItemIndex = -1;
 }
@@ -479,13 +542,17 @@ bool SetlistManager::SaveToFile(const std::string &filepath) const
         return false;
     }
 
-    out << "SETLISTS_V3\n";
+    out << "SETLISTS_V4\n";
+
+    for (const auto &folder : m_folders)
+        out << "FOLDER:" << folder.name << "\t" << (folder.expanded ? 1 : 0)
+            << "\n";
 
     for (const auto &setlist : m_setlists)
     {
         out << "SETLIST:" << setlist.GetName() << "\n";
-        if (!setlist.GetDate().empty())
-            out << "DATE:" << setlist.GetDate() << "\n";
+        if (!setlist.GetFolder().empty())
+            out << "IN:" << setlist.GetFolder() << "\n";
         for (const auto &item : setlist.GetItems())
         {
             out << "ITEM:" << item.name << "\t" << item.fullPath << "\n";
@@ -553,13 +620,14 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
     // Check header — accept V1 or V2
     if (!std::getline(in, line) ||
         (line != "SETLISTS_V1" && line != "SETLISTS_V2" &&
-         line != "SETLISTS_V3"))
+         line != "SETLISTS_V3" && line != "SETLISTS_V4"))
     {
         std::cerr << "[SetlistManager] Invalid save file format\n";
         return false;
     }
 
     std::vector<Setlist> loadedSetlists;
+    std::vector<SetlistFolder> loadedFolders;
     Setlist *current = nullptr;
     bool foundEnd = false;
 
@@ -590,9 +658,20 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
                 current->AddItem(name, path);
             }
         }
-        else if (line.rfind("DATE:", 0) == 0 && current)
+        else if (line.rfind("FOLDER:", 0) == 0)
         {
-            current->SetDate(line.substr(5));
+            std::string rest = line.substr(7);
+            SetlistFolder folder;
+            size_t tabPos = rest.find('\t');
+            folder.name = rest.substr(0, tabPos);
+            if (tabPos != std::string::npos)
+                folder.expanded = rest.substr(tabPos + 1) != "0";
+            if (!folder.name.empty())
+                loadedFolders.push_back(folder);
+        }
+        else if (line.rfind("IN:", 0) == 0 && current)
+        {
+            current->SetFolder(line.substr(3));
         }
         else if (line.rfind("KEY:", 0) == 0 && current &&
                  current->GetItemCount() > 0)
@@ -655,7 +734,21 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
 
     in.close();
     Deactivate();
+    m_lastPlayedSetlist = -1;
+    m_lastPlayedItem = 0;
+    // A setlist may refer to a folder that has no FOLDER line; create it.
+    for (const Setlist &setlist : loadedSetlists)
+    {
+        if (setlist.GetFolder().empty())
+            continue;
+        bool known = false;
+        for (const SetlistFolder &f : loadedFolders)
+            known = known || f.name == setlist.GetFolder();
+        if (!known)
+            loadedFolders.push_back({setlist.GetFolder(), true});
+    }
     m_setlists = std::move(loadedSetlists);
+    m_folders = std::move(loadedFolders);
     return true;
 }
 

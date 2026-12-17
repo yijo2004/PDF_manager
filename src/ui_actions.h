@@ -8,7 +8,6 @@
 
 void MarkSetlistsDirty(AppUiState &ui);
 bool SaveSetlistsNow(AppContext &ctx);
-bool LoadSetlistsNow(AppContext &ctx);
 /** Debounced autosave; call once per frame. */
 void TickAutosave(AppContext &ctx);
 
@@ -38,7 +37,3 @@ bool GetInspectorTarget(const AppContext &ctx, int &setlistIndex,
 
 // Formatting helpers
 std::string DisplayName(const std::string &name);
-std::string TodayIso();
-/** "2025-12-21" -> "Sun, Dec 21". Returns the input if it can't be parsed. */
-std::string FormatDate(const std::string &iso);
-bool IsValidIsoDate(const std::string &iso);

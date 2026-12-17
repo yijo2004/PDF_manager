@@ -30,20 +30,13 @@ public:
     const std::string &GetName() const { return m_name; }
     void SetName(const std::string &name) { m_name = name; }
 
-    /** Service date as YYYY-MM-DD, or empty if unset. */
-    const std::string &GetDate() const { return m_date; }
-    void SetDate(const std::string &date) { m_date = date; }
+    /** Name of the folder this setlist is in, or empty for none. */
+    const std::string &GetFolder() const { return m_folder; }
+    void SetFolder(const std::string &folder) { m_folder = folder; }
 
     const std::vector<SetlistItem> &GetItems() const { return m_items; }
     std::vector<SetlistItem> &GetItemsMut() { return m_items; }
     size_t GetItemCount() const { return m_items.size(); }
-
-    /**
-     * @brief Get the notes for an item by index.
-     * @param index Zero-based index of the item.
-     * @return The notes string, or empty string if index is out of range.
-     */
-    const std::string &GetItemNotes(size_t index) const;
 
     /**
      * @brief Set the notes for an item by index.
@@ -51,13 +44,6 @@ public:
      * @param notes The notes text to set.
      */
     void SetItemNotes(size_t index, const std::string &notes);
-
-    /**
-     * @brief Add a PDF file to the end of the setlist from a library entry.
-     * @param entry The PdfEntry to add.
-     * @return true if added successfully, false if the path was empty.
-     */
-    bool AddItem(const PdfEntry &entry);
 
     /**
      * @brief Add a PDF file to the end of the setlist by name and path.
@@ -95,8 +81,15 @@ public:
 
 private:
     std::string m_name;
-    std::string m_date;
+    std::string m_folder;
     std::vector<SetlistItem> m_items;
+};
+
+/** A named, collapsible group of setlists (one level, no nesting). */
+struct SetlistFolder
+{
+    std::string name;
+    bool expanded = true;
 };
 
 /**
@@ -123,6 +116,17 @@ public:
      * @return Index of the copy, or -1 if index was out of range.
      */
     int DuplicateSetlist(size_t index);
+
+    // --- Folders ---
+    const std::vector<SetlistFolder> &GetFolders() const { return m_folders; }
+    /** Create a folder; the name is made unique. Returns its index. */
+    int CreateFolder(const std::string &name);
+    bool RenameFolder(size_t index, const std::string &name);
+    /** Remove a folder. Its setlists are kept and moved out of it. */
+    bool RemoveFolder(size_t index);
+    void SetFolderExpanded(size_t index, bool expanded);
+    /** Move a setlist into a folder (empty name = no folder). */
+    bool MoveSetlistToFolder(size_t setlistIndex, const std::string &folder);
 
     /** Insert an item into a setlist at a position (clamped to the end). */
     bool InsertItem(size_t setlistIndex, size_t position,
@@ -155,6 +159,10 @@ public:
     int GetActiveSetlistIndex() const { return m_activeSetlistIndex; }
     int GetActiveItemIndex() const { return m_activeItemIndex; }
 
+    /** Most recently played setlist (-1 if none) and the song it was on. */
+    int GetLastPlayedSetlistIndex() const { return m_lastPlayedSetlist; }
+    int GetLastPlayedItemIndex() const { return m_lastPlayedItem; }
+
     /**
      * @brief Activate a setlist, loading the first item into the viewer.
      * @param index Zero-based index of the setlist to activate.
@@ -185,6 +193,9 @@ private:
     const Setlist *GetActiveSetlist() const;
 
     std::vector<Setlist> m_setlists;
+    std::vector<SetlistFolder> m_folders;
     int m_activeSetlistIndex = -1;
     int m_activeItemIndex = -1;
+    int m_lastPlayedSetlist = -1;
+    int m_lastPlayedItem = 0;
 };

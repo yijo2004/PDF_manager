@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <ctime>
 
 #include "file_dialog.h"
 #include "imgui.h"
@@ -37,21 +36,6 @@ bool SaveSetlistsNow(AppContext &ctx)
     return ok;
 }
 
-bool LoadSetlistsNow(AppContext &ctx)
-{
-    bool ok = ctx.setlists.LoadFromFile(SetlistManager::GetDefaultSavePath());
-    if (ok)
-    {
-        ctx.ui.selectedSetlistIndex =
-            ctx.setlists.GetSetlistCount() > 0 ? 0 : -1;
-        ctx.ui.selectedItemIndex = -1;
-        ctx.ui.setlistEditorOpen = false;
-        ctx.ui.setlistsDirty = false;
-    }
-    SetSaveStatus(ctx.ui, ok);
-    return ok;
-}
-
 void TickAutosave(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
@@ -70,7 +54,7 @@ void OpenLibraryFolder(AppContext &ctx)
     if (!folderPath.empty() && ctx.library.LoadFolder(folderPath))
     {
         ctx.ui.sidebarVisible = true;
-        ctx.ui.sidebarTab = SidebarTab::Library;
+        ctx.ui.sidebarTab = SidebarTab::Songs;
     }
 }
 
@@ -83,12 +67,12 @@ void OpenLibraryFile(AppContext &ctx, size_t libraryIndex)
         return;
 
     const PdfEntry &entry = files[libraryIndex];
-    if (ctx.viewer.GetFilepath() == entry.fullPath &&
-        !ctx.setlists.IsActive())
-        return;
 
+    // Showing a song from the library ends setlist playback.
     ctx.setlists.Deactivate();
-    ctx.viewer.Load(entry.fullPath);
+    ctx.ui.selectedItemIndex = -1;
+    if (ctx.viewer.GetFilepath() != entry.fullPath)
+        ctx.viewer.Load(entry.fullPath);
 }
 
 void CloseDocument(AppContext &ctx)
@@ -239,43 +223,4 @@ std::string DisplayName(const std::string &name)
             return name.substr(0, name.size() - 4);
     }
     return name;
-}
-
-std::string TodayIso()
-{
-    std::time_t now = std::time(nullptr);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &now);
-#else
-    localtime_r(&now, &local);
-#endif
-    char buf[16];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
-    return buf;
-}
-
-bool IsValidIsoDate(const std::string &iso)
-{
-    int y = 0, m = 0, d = 0;
-    if (iso.size() != 10 || std::sscanf(iso.c_str(), "%d-%d-%d", &y, &m, &d) != 3)
-        return false;
-    return y >= 1970 && y < 3000 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
-}
-
-std::string FormatDate(const std::string &iso)
-{
-    if (!IsValidIsoDate(iso))
-        return iso;
-    int y = 0, m = 0, d = 0;
-    std::sscanf(iso.c_str(), "%d-%d-%d", &y, &m, &d);
-    std::tm tm{};
-    tm.tm_year = y - 1900;
-    tm.tm_mon = m - 1;
-    tm.tm_mday = d;
-    tm.tm_hour = 12;
-    std::mktime(&tm);
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%a, %b %d", &tm);
-    return buf;
 }

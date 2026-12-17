@@ -23,22 +23,18 @@ enum class Icon
 {
     Prev,
     Next,
+    Down,
     Plus,
-    Minus,
     Close,
     Play,
     Stop,
     Sidebar,
-    Inspector,
     Search,
     Grip,
     Perform,
     Back,
-    Refresh,
     Folder,
-    FitPage,
-    FitWidth,
-    Copy
+    More
 };
 
 void ApplyCustomTheme();
@@ -46,7 +42,6 @@ void ApplyCustomTheme();
 // Buttons
 bool PrimaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
 bool SecondaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
-bool SubtleButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
 bool DangerButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
 
 /** Square, frameless icon button drawn with vector shapes. */
@@ -56,6 +51,9 @@ bool IconButton(const char *id, Icon icon, const char *tooltip = nullptr,
 bool IconLabelButton(const char *id, Icon icon, const char *label,
                      bool primary, float height = 0.0f);
 float IconLabelButtonWidth(const char *label);
+/** Button with a label and a small down-caret (opens a menu). */
+bool DropdownButton(const char *id, const char *label, float width,
+                    float height = 0.0f);
 
 void DrawIcon(ImDrawList *drawList, Icon icon, ImVec2 center, float size,
               ImU32 color);

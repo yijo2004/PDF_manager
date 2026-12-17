@@ -70,12 +70,6 @@ public:
     // --- Rendering ---
     
     /**
-     * @brief Request a re-render of the current page.
-     * Call this after changing page or zoom.
-     */
-    void RequestRender() { m_needsRender = true; }
-    
-    /**
      * @brief Update rendering if needed. Call once per frame.
      */
     void Update();
@@ -110,15 +104,6 @@ public:
     const std::string& GetFilename() const { return m_filename; }
     const std::string& GetFilepath() const { return m_filepath; }
     
-    /**
-     * @brief Get the native page width in PDF points (72 DPI).
-     */
-    double GetPageNativeWidth() const { return m_pageNativeWidth; }
-    
-    /**
-     * @brief Get the native page height in PDF points (72 DPI).
-     */
-    double GetPageNativeHeight() const { return m_pageNativeHeight; }
 
 private:
     bool RenderPageToTexture();

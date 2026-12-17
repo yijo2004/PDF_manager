@@ -177,11 +177,6 @@ void DrawEmptyCanvas(AppContext &ctx, ImVec2 pos, ImVec2 size)
     }
 }
 
-std::string PageLabel(const PdfViewer &viewer)
-{
-    return "Page " + std::to_string(viewer.GetCurrentPage() + 1) + " of " +
-           std::to_string(viewer.GetPageCount());
-}
 } // namespace
 
 // =============================================================================
@@ -212,21 +207,74 @@ void RenderToolbar(AppContext &ctx, const Layout &l)
     const float h = ImGui::GetFrameHeight();
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const float padX = 12.0f;
+    const float winW = ImGui::GetWindowWidth();
 
-    if (IconButton("##toggleSidebar", Icon::Sidebar, "Toggle sidebar",
-                   ui.sidebarVisible, h))
+    // ---- Measure the right-hand groups first so the title can flex ----
+    const float pageBoxW = ImGui::CalcTextSize("9999").x +
+                           ImGui::GetStyle().FramePadding.x * 2.0f;
+    const float navW = h + spacing + pageBoxW + spacing +
+                       ImGui::CalcTextSize("/ 999").x + spacing + h;
+    const float zoomW = ImGui::CalcTextSize("500%").x + 44.0f;
+    const float performW = IconLabelButtonWidth("Perform");
+
+    // Setlist slot: Stop while playing, otherwise Resume the last one played.
+    const bool live = ctx.setlists.IsActive();
+    const int lastIdx = ctx.setlists.GetLastPlayedSetlistIndex();
+    const Setlist *lastSetlist =
+        lastIdx >= 0 ? ctx.setlists.GetSetlist(static_cast<size_t>(lastIdx))
+                     : nullptr;
+    const bool canResume = !live && lastSetlist && lastSetlist->GetItemCount() > 0;
+    const char *slotLabel =
+        live ? "Stop setlist" : canResume ? "Resume setlist" : nullptr;
+    const float slotW = slotLabel ? IconLabelButtonWidth(slotLabel) + spacing : 0.0f;
+    const float rightW = zoomW + spacing + slotW + performW;
+    const float navX = winW - padX - rightW - spacing * 3.0f - navW;
+
+    // ---- Left: sidebar toggle + title (+ live chip) ----
+    if (IconButton("##toggleSidebar", Icon::Sidebar,
+                   "Show or hide the sidebar", ui.sidebarVisible, h))
         ui.sidebarVisible = !ui.sidebarVisible;
 
-    // ---- Right group width (computed first so the title can flex) ----
-    const bool canPerform = hasDoc || ui.selectedSetlistIndex >= 0;
-    const float performW = IconLabelButtonWidth("Perform");
-    const bool setlistActive = ctx.setlists.IsActive();
-    float rightW = h + spacing + performW;
-    if (setlistActive)
-        rightW += h + spacing;
+    ImGui::SameLine(0.0f, spacing * 1.5f);
+    const float titleX = ImGui::GetCursorPosX();
+    float titleAvail = navX - spacing * 2.0f - titleX;
+    if (titleAvail >= 90.0f)
+    {
+        std::string chip;
+        float chipW = 0.0f;
+        if (live)
+        {
+            if (const Setlist *sl = ActiveSetlist(ctx))
+                chip = "LIVE " +
+                       std::to_string(ctx.setlists.GetActiveItemIndex() + 1) +
+                       "/" + std::to_string(sl->GetItemCount());
+            chipW = chip.empty() ? 0.0f : StatusBadgeWidth(chip.c_str()) + spacing;
+        }
 
-    // ---- Page navigation + zoom ----
-    ImGui::SameLine();
+        const std::string title =
+            hasDoc ? DisplayName(viewer.GetFilename()) : "No document";
+        PushTitleFont(1.05f);
+        const float textW = ImGui::CalcTextSize(title.c_str()).x;
+        const float drawW = (std::min)(textW + 2.0f, (std::max)(40.0f, titleAvail - chipW));
+        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        TextClipped(dl, ImVec2(sp.x, sp.y + (h - ImGui::GetTextLineHeight()) * 0.5f),
+                    drawW,
+                    ImGui::GetColorU32(hasDoc ? Theme::Text : Theme::TextDim),
+                    title.c_str());
+        PopTitleFont();
+        ImGui::Dummy(ImVec2(drawW, h));
+        if (!chip.empty())
+        {
+            ImGui::SameLine(0.0f, spacing);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
+                                 (h - ImGui::GetTextLineHeight() - 4.0f) * 0.5f);
+            StatusBadge(chip.c_str(), Theme::Live);
+        }
+    }
+
+    // ---- Page navigation ----
+    ImGui::SameLine(navX);
+    ImGui::SetCursorPosY(ImGui::GetStyle().WindowPadding.y);
     ImGui::BeginDisabled(!hasDoc);
 
     ImGui::BeginDisabled(!CanGoPrevious(ctx));
@@ -240,17 +288,12 @@ void RenderToolbar(AppContext &ctx, const Layout &l)
     if (!editingPage)
         std::snprintf(pageBuf, sizeof(pageBuf), "%d",
                       hasDoc ? viewer.GetCurrentPage() + 1 : 0);
-    const float pageBoxW = ImGui::CalcTextSize("9999").x +
-                           ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetNextItemWidth(pageBoxW);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(ImGui::GetStyle().FramePadding.x, 7.0f));
     bool pageEntered =
         ImGui::InputText("##pageBox", pageBuf, sizeof(pageBuf),
                          ImGuiInputTextFlags_CharsDecimal |
                              ImGuiInputTextFlags_AutoSelectAll |
                              ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::PopStyleVar();
     editingPage = ImGui::IsItemActive();
     TooltipIfHovered("Go to page");
     if (pageEntered)
@@ -273,62 +316,67 @@ void RenderToolbar(AppContext &ctx, const Layout &l)
         GoNext(ctx);
     ImGui::EndDisabled();
 
-    ImGui::SameLine(0.0f, spacing * 2.5f);
-    if (IconButton("##zoomOut", Icon::Minus, "Zoom out", false, h))
-        viewer.ZoomOut();
-    ImGui::SameLine();
+    // ---- Zoom menu ----
+    ImGui::SameLine(0.0f, spacing * 3.0f);
     char zoomLabel[16];
     std::snprintf(zoomLabel, sizeof(zoomLabel), "%.0f%%",
                   viewer.GetZoom() * 100.0f);
-    const float zoomW = ImGui::CalcTextSize("500%").x + 16.0f;
-    if (SubtleButton((std::string(zoomLabel) + "##zoomReset").c_str(),
-                     ImVec2(zoomW, h)))
-        viewer.ResetZoom();
-    TooltipIfHovered("Reset zoom");
-    ImGui::SameLine();
-    if (IconButton("##zoomIn", Icon::Plus, "Zoom in", false, h))
-        viewer.ZoomIn();
+    if (DropdownButton("##zoomMenu", zoomLabel, zoomW, h))
+        ImGui::OpenPopup("##zoomPopup");
+    const ImVec2 zoomMax = ImGui::GetItemRectMax();
+    TooltipIfHovered("Zoom and view options");
+    ImGui::EndDisabled(); // !hasDoc
 
-    ImGui::SameLine();
-    const bool fitWidth = ui.fitMode == FitMode::Width;
-    if (IconButton("##fit", fitWidth ? Icon::FitWidth : Icon::FitPage,
-                   fitWidth ? "Fit width (click for fit page)"
-                            : "Fit page (click for fit width)",
-                   false, h))
-        ui.fitMode = fitWidth ? FitMode::Page : FitMode::Width;
-    ImGui::EndDisabled();
-
-    // ---- Title (flexible) ----
-    ImGui::SameLine(0.0f, spacing * 2.0f);
-    const float titleX = ImGui::GetCursorPosX();
-    const float titleW = ImGui::GetWindowWidth() - padX - rightW - spacing -
-                         titleX;
-    if (titleW >= 90.0f)
+    ImGui::SetNextWindowPos(ImVec2(zoomMax.x, zoomMax.y + 4.0f),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    if (ImGui::BeginPopup("##zoomPopup"))
     {
-        const ImVec2 sp = ImGui::GetCursorScreenPos();
-        const std::string title =
-            hasDoc ? DisplayName(viewer.GetFilename()) : "No document";
-        PushTitleFont(1.05f);
-        TextClipped(dl, ImVec2(sp.x, sp.y + (h - ImGui::GetTextLineHeight()) * 0.5f),
-                    titleW,
-                    ImGui::GetColorU32(hasDoc ? Theme::Text : Theme::TextDim),
-                    title.c_str());
-        PopTitleFont();
-        ImGui::Dummy(ImVec2(titleW, h));
+        if (ImGui::MenuItem("Zoom In", SC("+")))
+            viewer.ZoomIn();
+        if (ImGui::MenuItem("Zoom Out", SC("-")))
+            viewer.ZoomOut();
+        if (ImGui::MenuItem("Actual Fit", SC("0")))
+            viewer.ResetZoom();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Fit Page", nullptr, ui.fitMode == FitMode::Page))
+            ui.fitMode = FitMode::Page;
+        if (ImGui::MenuItem("Fit Width", nullptr,
+                            ui.fitMode == FitMode::Width))
+            ui.fitMode = FitMode::Width;
+        ImGui::Separator();
+        ImGui::MenuItem("Page Thumbnails", nullptr, &ui.showPageStrip);
+        ImGui::EndPopup();
     }
 
-    // ---- Right group ----
-    ImGui::SameLine(ImGui::GetWindowWidth() - padX - rightW);
-    if (setlistActive)
+    // ---- Stop / Resume setlist ----
+    if (slotLabel)
     {
-        if (IconButton("##stopSetlist", Icon::Stop, "Stop setlist", false, h))
-            StopSetlist(ctx);
         ImGui::SameLine();
+        if (live)
+        {
+            if (IconLabelButton("##stopSetlist", Icon::Stop, slotLabel, false, h))
+                StopSetlist(ctx);
+            TooltipIfHovered("Stop playing the setlist and keep this song open");
+        }
+        else
+        {
+            const int item = (std::min)(
+                (std::max)(0, ctx.setlists.GetLastPlayedItemIndex()),
+                static_cast<int>(lastSetlist->GetItemCount()) - 1);
+            if (IconLabelButton("##resumeSetlist", Icon::Play, slotLabel, false, h))
+            {
+                ui.selectedSetlistIndex = lastIdx;
+                PlaySetlist(ctx, lastIdx, item);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                ImGui::SetTooltip("Resume \"%s\" at song %d",
+                                  lastSetlist->GetName().c_str(), item + 1);
+        }
     }
-    if (IconButton("##toggleInspector", Icon::Inspector,
-                   "Toggle song details", ui.inspectorVisible, h))
-        ui.inspectorVisible = !ui.inspectorVisible;
+
+    // ---- Perform ----
     ImGui::SameLine();
+    const bool canPerform = hasDoc || ui.selectedSetlistIndex >= 0;
     ImGui::BeginDisabled(!canPerform);
     if (IconLabelButton("##perform", Icon::Perform, "Perform", true, h))
         EnterPerformMode(ctx);
@@ -364,82 +412,6 @@ void RenderCanvas(AppContext &ctx, const Layout &l)
                         true, true, &ctx.viewer);
     else
         DrawEmptyCanvas(ctx, ImVec2(l.CanvasX(), l.BodyY()), ImVec2(w, hgt));
-
-    ImGui::End();
-}
-
-// =============================================================================
-// Status bar
-// =============================================================================
-
-void RenderStatusBar(AppContext &ctx, const Layout &l)
-{
-    AppUiState &ui = ctx.ui;
-    ImGui::SetNextWindowPos(
-        ImVec2(l.origin.x, l.origin.y + l.size.y - l.statusH));
-    ImGui::SetNextWindowSize(ImVec2(l.size.x, l.statusH));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Panel);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 6.0f));
-    ImGui::Begin("##StatusBar", nullptr,
-                 kPanelFlags | ImGuiWindowFlags_NoScrollbar |
-                     ImGuiWindowFlags_NoBringToFrontOnFocus);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddLine(ImVec2(l.origin.x, l.origin.y + l.size.y - l.statusH),
-                ImVec2(l.origin.x + l.size.x,
-                       l.origin.y + l.size.y - l.statusH),
-                ImGui::GetColorU32(Theme::Border));
-
-    const ImU32 dim = ImGui::GetColorU32(Theme::TextDim);
-    const ImVec2 base = ImGui::GetCursorScreenPos();
-    float x = base.x;
-
-    if (const Setlist *sl = ActiveSetlist(ctx))
-    {
-        dl->AddCircleFilled(ImVec2(x + 4.0f, base.y + ImGui::GetTextLineHeight() * 0.5f),
-                            4.0f, ImGui::GetColorU32(Theme::Live));
-        x += 16.0f;
-        std::string text = sl->GetName() + "  ·  Song " +
-                           std::to_string(ctx.setlists.GetActiveItemIndex() + 1) +
-                           " of " + std::to_string(sl->GetItemCount());
-        if (ctx.viewer.IsLoaded())
-            text += "  ·  " + PageLabel(ctx.viewer);
-        if (const SetlistItem *next = ctx.setlists.GetNextItem())
-            text += "  ·  Next: " + DisplayName(next->name);
-        dl->AddText(ImVec2(x, base.y), ImGui::GetColorU32(Theme::Text),
-                    text.c_str());
-    }
-    else if (ctx.viewer.IsLoaded())
-    {
-        const std::string text =
-            DisplayName(ctx.viewer.GetFilename()) + "  ·  " +
-            PageLabel(ctx.viewer);
-        dl->AddText(ImVec2(x, base.y), dim, text.c_str());
-    }
-    else
-    {
-        dl->AddText(ImVec2(x, base.y), dim, "No document open");
-    }
-
-    const char *right = nullptr;
-    ImVec4 rightColor = Theme::TextDim;
-    if (ui.saveStatusVisible)
-    {
-        right = ui.saveStatusOk ? "Setlists saved" : "Save failed";
-        rightColor = ui.saveStatusOk ? Theme::Live : Theme::Danger;
-    }
-    else if (ui.setlistsDirty)
-    {
-        right = ui.autoSaveSetlists ? "Saving…" : "Unsaved changes";
-    }
-    if (right)
-    {
-        const float tw = ImGui::CalcTextSize(right).x;
-        dl->AddText(ImVec2(l.origin.x + l.size.x - 12.0f - tw, base.y),
-                    ImGui::GetColorU32(rightColor), right);
-    }
 
     ImGui::End();
 }
