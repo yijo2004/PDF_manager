@@ -87,6 +87,24 @@ public:
     int GetTextureWidth() const { return m_textureWidth; }
     int GetTextureHeight() const { return m_textureHeight; }
 
+    // --- Thumbnails ---
+
+    struct Thumbnail
+    {
+        GLuint texture = 0;
+        int width = 0;
+        int height = 0;
+    };
+
+    /**
+     * @brief Lazily render up to `budget` missing thumbnails, nearest to the
+     *        current page first. Call once per frame while thumbnails are shown.
+     */
+    void UpdateThumbnails(int budget = 2);
+
+    /** Thumbnail for a page; texture == 0 until it has been rendered. */
+    const Thumbnail &GetThumbnail(int page) const;
+
     // --- Document Info ---
     
     const std::string& GetFilename() const { return m_filename; }
@@ -105,6 +123,13 @@ public:
 private:
     bool RenderPageToTexture();
     void CleanupTexture();
+    void CleanupThumbnails();
+    static bool RenderPageToGLTexture(FPDF_PAGE page, double scale,
+                                      int maxTextureSize, bool crispMagnify,
+                                      GLuint &texture, int &outWidth,
+                                      int &outHeight);
+
+    std::vector<Thumbnail> m_thumbnails;
 
     // PDFium handles
     FPDF_DOCUMENT m_document = nullptr;

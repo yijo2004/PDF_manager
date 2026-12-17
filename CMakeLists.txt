@@ -96,8 +96,13 @@ endif()
 set(APP_SOURCES
     src/main.cpp
     src/app_init.cpp
-    src/ui_helpers.cpp
-    src/ui_panels.cpp
+    src/ui_theme.cpp
+    src/ui_actions.cpp
+    src/ui_app.cpp
+    src/ui_settings.cpp
+    src/ui_sidebar.cpp
+    src/ui_viewer.cpp
+    src/ui_inspector.cpp
     src/pdf_viewer.cpp
     src/pdf_library.cpp
     src/setlist_gen.cpp
@@ -116,8 +121,10 @@ endif()
 
 set(APP_HEADERS
     src/app_init.h
-    src/ui_helpers.h
-    src/ui_panels.h
+    src/ui_state.h
+    src/ui_theme.h
+    src/ui_actions.h
+    src/ui_app.h
     src/pdf_viewer.h
     src/pdf_library.h
     src/file_dialog.h

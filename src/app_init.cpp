@@ -25,7 +25,7 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
-#include "ui_helpers.h"
+#include "ui_theme.h"
 #ifdef __APPLE__
 #include "macos_window.h"
 #endif
@@ -136,6 +136,7 @@ void InitImGui(GLFWwindow *window, const char *glslVersion)
     ImGui::CreateContext();
 
     ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr; // layout is fixed; no imgui.ini needed
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 #ifndef __APPLE__

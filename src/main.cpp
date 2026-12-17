@@ -26,7 +26,8 @@
 #include "pdf_library.h"
 #include "pdf_viewer.h"
 #include "setlist_gen.h"
-#include "ui_panels.h"
+#include "ui_app.h"
+#include "ui_state.h"
 
 static int FindRestoredSetlistIndex(const SetlistManager &setlistManager,
                                     const AppUiState &uiState)
@@ -53,9 +54,9 @@ static int FindRestoredSetlistIndex(const SetlistManager &setlistManager,
 
 static void CaptureSessionState(AppUiState &uiState,
                                 const PdfLibrary &library,
-                                const SetlistManager &setlistManager,
-                                int selectedSetlistIndex)
+                                const SetlistManager &setlistManager)
 {
+    const int selectedSetlistIndex = uiState.selectedSetlistIndex;
     uiState.lastLibraryPath =
         library.IsLoaded() ? library.GetFolderPath() : "";
 
@@ -88,11 +89,9 @@ int main(int, char **)
     // Create application state
     PdfLibrary library;
     PdfViewer viewer;
-    int selectedFileIndex = -1;
-    int selectedSetlistIndex = -1;
-    int selectedSetlistItemIndex = -1;
     SetlistManager setlistManager;
     AppUiState uiState;
+    AppContext ctx{library, viewer, setlistManager, uiState};
     LoadUiSettings(uiState);
     uiState.activeFontMode = uiState.fontMode;
     uiState.activeFontSizePx = uiState.fontSizePx;
@@ -112,21 +111,23 @@ int main(int, char **)
             printf("[App] Loaded setlists from %s\n", savePath.c_str());
             if (uiState.restoreLastSession)
             {
-                selectedSetlistIndex =
+                uiState.selectedSetlistIndex =
                     FindRestoredSetlistIndex(setlistManager, uiState);
-                if (selectedSetlistIndex >= 0)
+                if (uiState.selectedSetlistIndex >= 0)
                 {
-                    if (setlistManager.ActivateSetlist(
-                            static_cast<size_t>(selectedSetlistIndex), viewer))
-                    {
-                        uiState.sidebarVisible = true;
-                        uiState.setlistsPanelOpenRequested = true;
-                    }
+                    uiState.sidebarVisible = true;
+                    uiState.sidebarTab = SidebarTab::Setlists;
+                    uiState.setlistEditorOpen = true;
+                    // Load the first song so the page is ready, but don't
+                    // start performing automatically.
+                    setlistManager.ActivateSetlist(
+                        static_cast<size_t>(uiState.selectedSetlistIndex),
+                        viewer);
                 }
             }
             else if (setlistManager.GetSetlistCount() > 0)
             {
-                selectedSetlistIndex = 0;
+                uiState.selectedSetlistIndex = 0;
             }
         }
     }
@@ -138,8 +139,7 @@ int main(int, char **)
         // Update viewer (renders page if needed)
         viewer.Update();
         uiState.autoFontSizePx = ChooseAutoAppFontSizePx(window);
-        CaptureSessionState(uiState, library, setlistManager,
-                            selectedSetlistIndex);
+        CaptureSessionState(uiState, library, setlistManager);
 
         // Begin ImGui frame
         ImGui_ImplOpenGL3_NewFrame();
@@ -149,26 +149,7 @@ int main(int, char **)
         ImGui::NewFrame();
 
         ImGuiIO &io = ImGui::GetIO();
-        RenderMainMenuBar(library, viewer, setlistManager, uiState,
-                          selectedFileIndex, selectedSetlistIndex,
-                          selectedSetlistItemIndex);
-
-        // Create dockable workspace
-        ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-
-        // Render UI panels
-        ImGuiViewport *viewport = ImGui::GetMainViewport();
-        RenderLibraryPanel(library, viewer, setlistManager,
-                           uiState,
-                           selectedFileIndex, selectedSetlistIndex,
-                           selectedSetlistItemIndex, viewport);
-        RenderDocumentToolbar(viewer, setlistManager, uiState, io, viewport);
-        RenderNotesPanel(setlistManager, uiState, viewport);
-        RenderViewerPanel(viewer, setlistManager, uiState, viewport);
-        RenderSplitters(uiState, io, viewport,
-                        setlistManager.IsActive() && uiState.notesVisible);
-        if (uiState.exitRequested)
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+        RenderApp(ctx);
 
         // Render frame
         ImGui::Render();
@@ -198,7 +179,7 @@ int main(int, char **)
         if (setlistManager.SaveToFile(savePath))
             printf("[App] Saved setlists to %s\n", savePath.c_str());
     }
-    CaptureSessionState(uiState, library, setlistManager, selectedSetlistIndex);
+    CaptureSessionState(uiState, library, setlistManager);
     SaveUiSettings(uiState);
 
     // Cleanup

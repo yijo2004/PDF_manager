@@ -14,6 +14,8 @@ struct SetlistItem
     std::string name;
     std::string fullPath;
     std::string notes;
+    std::string key;
+    int bpm = 0;
 };
 
 /**
@@ -27,6 +29,10 @@ public:
 
     const std::string &GetName() const { return m_name; }
     void SetName(const std::string &name) { m_name = name; }
+
+    /** Service date as YYYY-MM-DD, or empty if unset. */
+    const std::string &GetDate() const { return m_date; }
+    void SetDate(const std::string &date) { m_date = date; }
 
     const std::vector<SetlistItem> &GetItems() const { return m_items; }
     std::vector<SetlistItem> &GetItemsMut() { return m_items; }
@@ -62,6 +68,12 @@ public:
     bool AddItem(const std::string &name, const std::string &fullPath);
 
     /**
+     * @brief Insert an item at a position (clamped to the end).
+     */
+    bool InsertItem(size_t index, const std::string &name,
+                    const std::string &fullPath);
+
+    /**
      * @brief Remove an item from the setlist by index.
      * @param index Zero-based index of the item to remove.
      * @return true if removed, false if index was out of range.
@@ -83,6 +95,7 @@ public:
 
 private:
     std::string m_name;
+    std::string m_date;
     std::vector<SetlistItem> m_items;
 };
 
@@ -103,6 +116,21 @@ public:
      * @return Index of the newly created setlist.
      */
     size_t CreateSetlist(const std::string &name);
+
+    /**
+     * @brief Copy a setlist (items, keys, tempos, notes) right after the
+     *        original. The copy is named "<name> (copy)".
+     * @return Index of the copy, or -1 if index was out of range.
+     */
+    int DuplicateSetlist(size_t index);
+
+    /** Insert an item into a setlist at a position (clamped to the end). */
+    bool InsertItem(size_t setlistIndex, size_t position,
+                    const std::string &name, const std::string &fullPath);
+
+    /** The item that follows the active one, or nullptr. */
+    const SetlistItem *GetNextItem() const;
+    const SetlistItem *GetActiveItem() const;
 
     /**
      * @brief Remove a setlist by index.

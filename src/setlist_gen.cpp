@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -20,6 +21,24 @@
 
 Setlist::Setlist(const std::string &name) : m_name(name) {}
 
+static std::string NextSundayIso()
+{
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    // Today counts when it is Sunday; otherwise move to the coming Sunday.
+    const int daysAhead = (7 - local.tm_wday) % 7;
+    local.tm_mday += daysAhead;
+    std::mktime(&local);
+    char buf[16];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
+    return buf;
+}
+
 bool Setlist::AddItem(const PdfEntry &entry)
 {
     return AddItem(entry.filename, entry.fullPath);
@@ -30,7 +49,19 @@ bool Setlist::AddItem(const std::string &name, const std::string &fullPath)
     if (fullPath.empty())
         return false;
 
-    m_items.push_back({name, fullPath, {}});
+    m_items.push_back({name, fullPath, {}, {}, 0});
+    return true;
+}
+
+bool Setlist::InsertItem(size_t index, const std::string &name,
+                         const std::string &fullPath)
+{
+    if (fullPath.empty())
+        return false;
+
+    index = (std::min)(index, m_items.size());
+    m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(index),
+                   SetlistItem{name, fullPath, {}, {}, 0});
     return true;
 }
 
@@ -86,7 +117,61 @@ size_t SetlistManager::CreateSetlist(const std::string &name)
     }
 
     m_setlists.emplace_back(finalName);
+    m_setlists.back().SetDate(NextSundayIso());
     return m_setlists.size() - 1;
+}
+
+int SetlistManager::DuplicateSetlist(size_t index)
+{
+    if (index >= m_setlists.size())
+        return -1;
+
+    Setlist copy = m_setlists[index];
+    copy.SetName(copy.GetName() + " (copy)");
+    const size_t newIndex = index + 1;
+    m_setlists.insert(m_setlists.begin() + static_cast<std::ptrdiff_t>(newIndex),
+                      std::move(copy));
+    if (m_activeSetlistIndex >= static_cast<int>(newIndex))
+        m_activeSetlistIndex++;
+    return static_cast<int>(newIndex);
+}
+
+bool SetlistManager::InsertItem(size_t setlistIndex, size_t position,
+                                const std::string &name,
+                                const std::string &fullPath)
+{
+    Setlist *setlist = GetSetlist(setlistIndex);
+    if (!setlist)
+        return false;
+
+    position = (std::min)(position, setlist->GetItemCount());
+    if (!setlist->InsertItem(position, name, fullPath))
+        return false;
+
+    if (static_cast<int>(setlistIndex) == m_activeSetlistIndex &&
+        static_cast<int>(position) <= m_activeItemIndex)
+        m_activeItemIndex++;
+    return true;
+}
+
+const SetlistItem *SetlistManager::GetActiveItem() const
+{
+    const Setlist *setlist = GetActiveSetlist();
+    if (!setlist || m_activeItemIndex < 0 ||
+        m_activeItemIndex >= static_cast<int>(setlist->GetItemCount()))
+        return nullptr;
+    return &setlist->GetItems()[static_cast<size_t>(m_activeItemIndex)];
+}
+
+const SetlistItem *SetlistManager::GetNextItem() const
+{
+    const Setlist *setlist = GetActiveSetlist();
+    if (!setlist || m_activeItemIndex < 0)
+        return nullptr;
+    const size_t next = static_cast<size_t>(m_activeItemIndex) + 1;
+    if (next >= setlist->GetItemCount())
+        return nullptr;
+    return &setlist->GetItems()[next];
 }
 
 bool SetlistManager::RemoveSetlist(size_t index)
@@ -394,14 +479,20 @@ bool SetlistManager::SaveToFile(const std::string &filepath) const
         return false;
     }
 
-    out << "SETLISTS_V2\n";
+    out << "SETLISTS_V3\n";
 
     for (const auto &setlist : m_setlists)
     {
         out << "SETLIST:" << setlist.GetName() << "\n";
+        if (!setlist.GetDate().empty())
+            out << "DATE:" << setlist.GetDate() << "\n";
         for (const auto &item : setlist.GetItems())
         {
             out << "ITEM:" << item.name << "\t" << item.fullPath << "\n";
+            if (!item.key.empty())
+                out << "KEY:" << item.key << "\n";
+            if (item.bpm > 0)
+                out << "BPM:" << item.bpm << "\n";
             if (!item.notes.empty())
             {
                 // Encode notes: replace newlines with \n literal for safe
@@ -461,7 +552,8 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
 
     // Check header — accept V1 or V2
     if (!std::getline(in, line) ||
-        (line != "SETLISTS_V1" && line != "SETLISTS_V2"))
+        (line != "SETLISTS_V1" && line != "SETLISTS_V2" &&
+         line != "SETLISTS_V3"))
     {
         std::cerr << "[SetlistManager] Invalid save file format\n";
         return false;
@@ -496,6 +588,26 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
                 std::string name = rest.substr(0, tabPos);
                 std::string path = rest.substr(tabPos + 1);
                 current->AddItem(name, path);
+            }
+        }
+        else if (line.rfind("DATE:", 0) == 0 && current)
+        {
+            current->SetDate(line.substr(5));
+        }
+        else if (line.rfind("KEY:", 0) == 0 && current &&
+                 current->GetItemCount() > 0)
+        {
+            current->GetItemsMut().back().key = line.substr(4);
+        }
+        else if (line.rfind("BPM:", 0) == 0 && current &&
+                 current->GetItemCount() > 0)
+        {
+            try
+            {
+                current->GetItemsMut().back().bpm = std::stoi(line.substr(4));
+            }
+            catch (...)
+            {
             }
         }
         else if (line.rfind("NOTES:", 0) == 0 && current &&
