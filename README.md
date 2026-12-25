@@ -14,7 +14,8 @@ Dear ImGui, PDFium, GLFW, and OpenGL 3.
 4. Click a song to open it. Its name, key, tempo and notes are in **Song
    details** on the right; Tab moves to the next field. Key, tempo and notes are
    remembered for the next time you add that chart.
-5. Press **Perform** (F5) to show only the chart and your notes for the song.
+5. Press **Perform** (F5) to show the chart, with your notes and the songs of the
+   setlist on the right. Click a song there to go to it.
 
 | Key | Action |
 | --- | --- |
