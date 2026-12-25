@@ -25,6 +25,8 @@ void SetlistHistory::Commit(const std::string &label)
 
 void SetlistHistory::Amend() { m_current = m_manager.TakeSnapshot(); }
 
+void SetlistHistory::Revert() { m_manager.RestoreSnapshot(m_current); }
+
 std::string SetlistHistory::Undo() { return Travel(m_undo, m_redo); }
 
 std::string SetlistHistory::Redo() { return Travel(m_redo, m_undo); }

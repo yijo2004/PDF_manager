@@ -461,6 +461,16 @@ bool SetlistManager::ActivateSetlist(size_t index, DocumentViewer &viewer)
     return true;
 }
 
+bool SetlistManager::SetActiveItem(size_t setlistIndex, size_t itemIndex)
+{
+    const Setlist *setlist = GetSetlist(setlistIndex);
+    if (!setlist || itemIndex >= setlist->GetItemCount())
+        return false;
+    m_activeSetlistIndex = static_cast<int>(setlistIndex);
+    m_activeItemIndex = static_cast<int>(itemIndex);
+    return true;
+}
+
 void SetlistManager::Deactivate()
 {
     if (m_activeSetlistIndex >= 0)

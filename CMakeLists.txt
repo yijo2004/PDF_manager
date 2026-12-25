@@ -140,9 +140,12 @@ set(APP_SOURCES
     src/ui_actions.cpp
     src/ui_app.cpp
     src/ui_settings.cpp
-    src/ui_sidebar.cpp
+    src/ui_panel.cpp
+    src/ui_perform.cpp
+    src/ui_setlist_view.cpp
+    src/ui_setlists_home.cpp
+    src/ui_song_list.cpp
     src/ui_viewer.cpp
-    src/ui_inspector.cpp
     src/pdf_viewer.cpp
 )
 

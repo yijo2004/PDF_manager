@@ -1,252 +1,122 @@
 #include "ui_app.h"
 
 #include <algorithm>
-#include <cstdio>
+#include <utility>
+#include <vector>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "pdf_library.h"
 #include "pdf_viewer.h"
 #include "setlist_gen.h"
 #include "ui_actions.h"
 #include "ui_theme.h"
 
-static const float MIN_SIDEBAR_RATIO = 0.16f;
-static const float MAX_SIDEBAR_RATIO = 0.40f;
-static const float MIN_INSPECTOR_RATIO = 0.14f;
-static const float MAX_INSPECTOR_RATIO = 0.36f;
-static const float SPLITTER_HIT = 8.0f;
+static std::vector<std::function<void()>> g_later;
 
-static bool g_draggingSidebar = false;
-static bool g_draggingInspector = false;
+void Later(std::function<void()> action) { g_later.push_back(std::move(action)); }
 
-// =============================================================================
-// Layout
-// =============================================================================
-
-Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport)
+static void RunLater()
 {
-    Layout l;
-    l.origin = viewport->WorkPos;
-    l.size = viewport->WorkSize;
-    l.toolbarH = ImGui::GetFrameHeight() + 18.0f;
-
-    if (ctx.ui.sidebarVisible)
-        l.sidebarW = (std::max)(220.0f, l.size.x * ctx.ui.sidebarWidthRatio);
-
-    int sl = -1, item = -1;
-    l.hasInspectorTarget = GetInspectorTarget(ctx, sl, item);
-    if (ctx.ui.inspectorVisible && l.hasInspectorTarget)
-        l.inspectorW =
-            (std::max)(240.0f, l.size.x * ctx.ui.inspectorWidthRatio);
-
-    if (ctx.ui.showPageStrip && ctx.viewer.IsLoaded())
-        l.stripW = 130.0f;
-
-    // Never let the side panels swallow the page.
-    const float minCanvas = 280.0f;
-    float overflow = l.sidebarW + l.stripW + l.inspectorW + minCanvas - l.size.x;
-    if (overflow > 0.0f)
-    {
-        float cut = (std::min)(overflow, l.inspectorW);
-        l.inspectorW -= cut;
-        overflow -= cut;
-        cut = (std::min)(overflow, l.stripW);
-        l.stripW -= cut;
-        overflow -= cut;
-        l.sidebarW = (std::max)(0.0f, l.sidebarW - overflow);
-    }
-    return l;
+    std::vector<std::function<void()>> actions;
+    actions.swap(g_later);
+    for (const auto &action : actions)
+        action();
 }
 
-// =============================================================================
-// Menu bar
-// =============================================================================
-
-static void RenderMainMenuBar(AppContext &ctx)
-{
-    AppUiState &ui = ctx.ui;
-    if (!ImGui::BeginMainMenuBar())
-        return;
-
-    if (ImGui::BeginMenu("File"))
-    {
-        if (ImGui::MenuItem("Open Folder...", SC("O")))
-            OpenLibraryFolder(ctx);
-        if (ImGui::MenuItem("Refresh Library", nullptr, false,
-                            ctx.library.IsLoaded()))
-            RefreshLibrary(ctx);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Save Setlists", SC("S")))
-            SaveSetlistsNow(ctx);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Close PDF", nullptr, false,
-                            ctx.viewer.IsLoaded()))
-            CloseDocument(ctx);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Preferences...", SC(",")))
-            ui.settingsOpen = true;
-        ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("View"))
-    {
-        ImGui::MenuItem("Library Sidebar", SC("B"), &ui.sidebarVisible);
-        ImGui::MenuItem("Song Details", SC("I"), &ui.inspectorVisible);
-        const bool hasDoc = ctx.viewer.IsLoaded();
-        ImGui::MenuItem("Page Thumbnails", nullptr, &ui.showPageStrip, hasDoc);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Zoom In", SC("+"), false, hasDoc))
-            ctx.viewer.ZoomIn();
-        if (ImGui::MenuItem("Zoom Out", SC("-"), false, hasDoc))
-            ctx.viewer.ZoomOut();
-        if (ImGui::MenuItem("Actual Fit", SC("0"), false, hasDoc))
-            ctx.viewer.ResetZoom();
-        if (ImGui::MenuItem("Fit Page", nullptr, ui.fitMode == FitMode::Page))
-            ui.fitMode = FitMode::Page;
-        if (ImGui::MenuItem("Fit Width", nullptr,
-                            ui.fitMode == FitMode::Width))
-            ui.fitMode = FitMode::Width;
-        ImGui::Separator();
-        if (ImGui::MenuItem("Performance Mode", "F5", ui.performMode,
-                            hasDoc || ui.selectedSetlistIndex >= 0))
-        {
-            if (ui.performMode)
-                ExitPerformMode(ctx);
-            else
-                EnterPerformMode(ctx);
-        }
-        ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("Setlist"))
-    {
-        if (ImGui::MenuItem("New Setlist..."))
-        {
-            ui.sidebarVisible = true;
-            ui.sidebarTab = SidebarTab::Setlists;
-            ui.setlistEditorOpen = false;
-            ui.newSetlistRequested = true;
-        }
-        if (ImGui::MenuItem("New Folder..."))
-        {
-            ui.sidebarVisible = true;
-            ui.sidebarTab = SidebarTab::Setlists;
-            ui.setlistEditorOpen = false;
-            ui.newFolderRequested = true;
-        }
-        const bool hasSel =
-            ctx.setlists.GetSetlist(static_cast<size_t>(
-                (std::max)(0, ui.selectedSetlistIndex))) != nullptr &&
-            ui.selectedSetlistIndex >= 0;
-        if (ImGui::MenuItem("Play Selected", nullptr, false, hasSel))
-            PlaySetlist(ctx, ui.selectedSetlistIndex, 0);
-        if (ImGui::MenuItem("Stop Playback", nullptr, false,
-                            ctx.setlists.IsActive()))
-            StopSetlist(ctx);
-        if (ImGui::MenuItem("Duplicate Selected", nullptr, false, hasSel))
-        {
-            int idx = ctx.setlists.DuplicateSetlist(
-                static_cast<size_t>(ui.selectedSetlistIndex));
-            if (idx >= 0)
-            {
-                ui.selectedSetlistIndex = idx;
-                ui.selectedItemIndex = -1;
-                MarkSetlistsDirty(ui);
-            }
-        }
-        ImGui::EndMenu();
-    }
-
-    // Save state, right-aligned in the menu bar.
-    const char *saveText = nullptr;
-    ImVec4 saveColor = Theme::TextDim;
-    if (ui.saveStatusVisible)
-    {
-        saveText = ui.saveStatusOk ? "Setlists saved" : "Save failed";
-        saveColor = ui.saveStatusOk ? Theme::Live : Theme::Danger;
-    }
-    else if (ui.setlistsDirty)
-    {
-        saveText = ui.autoSaveSetlists ? "Saving..." : "Unsaved changes";
-    }
-    if (saveText)
-    {
-        const float tw = ImGui::CalcTextSize(saveText).x;
-        ImGui::SameLine(ImGui::GetWindowWidth() - tw - 16.0f);
-        ImGui::TextColored(saveColor, "%s", saveText);
-    }
-
-    ImGui::EndMainMenuBar();
-    RenderSettingsPopup(ui);
-}
-
-// =============================================================================
-// Splitters
-// =============================================================================
-
-static bool PopupBlocksInput()
+bool PopupOpen()
 {
     return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
                                            ImGuiPopupFlags_AnyPopupLevel);
 }
 
-/** Draw a vertical splitter at x; returns the mouse x while dragging, else -1. */
-static float VerticalSplitter(float x, float y, float h, bool &dragging)
+// =============================================================================
+// Layout
+// =============================================================================
+
+static Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport)
 {
-    ImGuiIO &io = ImGui::GetIO();
-    const bool blocked = PopupBlocksInput();
-    const bool hovered = !blocked && io.MousePos.x >= x - SPLITTER_HIT * 0.5f &&
-                         io.MousePos.x <= x + SPLITTER_HIT * 0.5f &&
-                         io.MousePos.y >= y && io.MousePos.y <= y + h;
+    const AppUiState &ui = ctx.ui;
+    Layout l;
+    l.origin = viewport->WorkPos;
+    l.size = viewport->WorkSize;
 
-    if (hovered || dragging)
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-        dragging = true;
+    // Before a folder is chosen, the only thing to show is that choice.
+    const bool firstRun = !ctx.library.IsLoaded() && !ctx.viewer.IsLoaded() &&
+                          ctx.setlists.GetSetlistCount() == 0;
+    if (ui.panelVisible && !firstRun)
+        l.panelW = std::clamp(l.size.x * ui.panelWidthRatio, Ui(300.0f),
+                              (std::max)(Ui(300.0f), l.size.x * 0.45f));
 
-    ImVec4 color = dragging ? Theme::Accent
-                            : hovered ? Theme::AccentHover
-                                      : Theme::Border;
-    float thickness = (dragging || hovered) ? 2.0f : 1.0f;
-    ImGui::GetForegroundDrawList()->AddRectFilled(
-        ImVec2(x - thickness * 0.5f, y), ImVec2(x + thickness * 0.5f, y + h),
-        ImGui::GetColorU32(color));
-
-    if (dragging)
+    const float minPage = Ui(280.0f);
+    const bool addSongs = ui.addSongsOpen && l.panelW > 0.0f;
+    if (addSongs)
     {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
-            return io.MousePos.x;
-        dragging = false;
+        // In a narrow window, Add songs takes the place of the page.
+        const float rest = l.size.x - l.panelW;
+        l.addSongsW = Ui(440.0f);
+        if (rest - l.addSongsW < minPage)
+            l.addSongsW = rest;
     }
-    return -1.0f;
+    const float stripW = Ui(130.0f);
+    if (ui.showPageStrip && ctx.viewer.IsLoaded() &&
+        l.CanvasW() - stripW >= minPage)
+        l.stripW = stripW;
+    return l;
 }
 
-static void RenderSplitters(AppContext &ctx, const Layout &l)
+/** Drag the edge between the panel and the rest. */
+static void HandlePanelEdge(AppUiState &ui, const Layout &l)
 {
-    AppUiState &ui = ctx.ui;
-    if (l.sidebarW > 0.0f || g_draggingSidebar)
+    static bool dragging = false;
+    if (l.panelW <= 0.0f)
     {
-        float mx = VerticalSplitter(l.origin.x + l.sidebarW, l.BodyY(),
-                                    l.BodyH(), g_draggingSidebar);
-        if (mx >= 0.0f)
-            ui.sidebarWidthRatio = (std::clamp)((mx - l.origin.x) / l.size.x,
-                                                MIN_SIDEBAR_RATIO,
-                                                MAX_SIDEBAR_RATIO);
+        dragging = false;
+        return;
     }
-    if (l.inspectorW > 0.0f || g_draggingInspector)
-    {
-        float mx = VerticalSplitter(l.origin.x + l.size.x - l.inspectorW,
-                                    l.BodyY(), l.BodyH(), g_draggingInspector);
-        if (mx >= 0.0f)
-            ui.inspectorWidthRatio =
-                (std::clamp)((l.origin.x + l.size.x - mx) / l.size.x,
-                             MIN_INSPECTOR_RATIO, MAX_INSPECTOR_RATIO);
-    }
+    const ImGuiIO &io = ImGui::GetIO();
+    const float x = l.origin.x + l.panelW;
+    const bool hovered = !PopupOpen() && !ImGui::GetDragDropPayload() &&
+                         io.MousePos.x >= x - 4.0f && io.MousePos.x <= x + 4.0f &&
+                         io.MousePos.y >= l.origin.y &&
+                         io.MousePos.y <= l.origin.y + l.size.y;
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        dragging = true;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        dragging = false;
+    if (!hovered && !dragging)
+        return;
+
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    ImGui::GetForegroundDrawList()->AddRectFilled(
+        ImVec2(x - 1.0f, l.origin.y), ImVec2(x + 1.0f, l.origin.y + l.size.y),
+        ImGui::GetColorU32(Theme::Outline));
+    if (dragging)
+        ui.panelWidthRatio =
+            std::clamp((io.MousePos.x - l.origin.x) / l.size.x, 0.16f, 0.45f);
 }
 
 // =============================================================================
 // Keyboard shortcuts
 // =============================================================================
+
+static void RemoveFocusedSong(AppContext &ctx)
+{
+    const AppUiState &ui = ctx.ui;
+    int index = -1;
+    const Setlist *setlist = OpenedSetlist(ctx, &index);
+    if (!setlist || !ui.panelVisible || ui.panelView != PanelView::Setlist)
+        return;
+    const auto &items = setlist->GetItems();
+    for (size_t i = 0; i < items.size(); i++)
+    {
+        if (items[i].id == ui.focusedItemId)
+        {
+            RemoveSong(ctx, index, static_cast<int>(i));
+            return;
+        }
+    }
+}
 
 static void HandleGlobalShortcuts(AppContext &ctx)
 {
@@ -264,7 +134,7 @@ static void HandleGlobalShortcuts(AppContext &ctx)
             EnterPerformMode(ctx);
     }
 
-    if (io.WantTextInput || PopupBlocksInput())
+    if (io.WantTextInput || PopupOpen())
         return;
 
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O))
@@ -272,9 +142,23 @@ static void HandleGlobalShortcuts(AppContext &ctx)
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma))
         ui.settingsOpen = true;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B))
-        ui.sidebarVisible = !ui.sidebarVisible;
+        ui.panelVisible = !ui.panelVisible;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_I))
-        ui.inspectorVisible = !ui.inspectorVisible;
+        ui.showSongNotes = !ui.showSongNotes;
+
+    if (!ui.performMode)
+    {
+        // Undo repeats while held, like it does in a text field.
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+            UndoEdit(ctx);
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift |
+                                     ImGuiKey_Z) ||
+            ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y))
+            RedoEdit(ctx);
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
+            RemoveFocusedSong(ctx);
+    }
 
     if (ctx.viewer.IsLoaded())
     {
@@ -300,6 +184,9 @@ static void HandleGlobalShortcuts(AppContext &ctx)
                    ImGui::IsKeyPressed(ImGuiKey_Space, false);
             prev = prev || ImGui::IsKeyPressed(ImGuiKey_UpArrow, false);
         }
+        // The same keys would also move the keyboard focus.
+        if (next || prev)
+            ImGui::NavMoveRequestCancel();
         if (next && CanGoNext(ctx))
             GoNext(ctx);
         else if (prev && CanGoPrevious(ctx))
@@ -316,7 +203,7 @@ static void HandleGlobalShortcuts(AppContext &ctx)
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             ExitPerformMode(ctx);
         if (ImGui::IsKeyPressed(ImGuiKey_N, false))
-            ui.perfShowNotes = !ui.perfShowNotes;
+            ui.perfNotesOpen = !ui.perfNotesOpen;
         if (ImGui::IsKeyPressed(ImGuiKey_U, false))
             ui.perfShowNextUp = !ui.perfShowNextUp;
     }
@@ -330,15 +217,18 @@ static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
 {
     if (ImGui::GetTime() >= ui.noticeUntil)
         return;
-    const ImVec2 ts = ImGui::CalcTextSize(ui.notice.c_str());
-    const ImVec2 min(viewport->Pos.x + (viewport->Size.x - ts.x) * 0.5f - 16.0f,
-                     viewport->Pos.y + viewport->Size.y * 0.12f);
-    const ImVec2 max(min.x + ts.x + 32.0f, min.y + ts.y + 18.0f);
+    const float padX = Ui(16.0f);
+    const float padY = Ui(10.0f);
+    const float maxW = viewport->Size.x * 0.8f;
+    const ImVec2 ts = ImGui::CalcTextSize(ui.notice.c_str(), nullptr, false, maxW);
+    const ImVec2 min(viewport->Pos.x + (viewport->Size.x - ts.x) * 0.5f - padX,
+                     viewport->Pos.y + Ui(24.0f));
+    const ImVec2 max(min.x + ts.x + padX * 2.0f, min.y + ts.y + padY * 2.0f);
     ImDrawList *fg = ImGui::GetForegroundDrawList();
-    fg->AddRectFilled(min, max, IM_COL32(20, 22, 28, 235), 8.0f);
-    fg->AddRect(min, max, ImGui::GetColorU32(Theme::Danger), 8.0f);
-    fg->AddText(ImVec2(min.x + 16.0f, min.y + 9.0f),
-                ImGui::GetColorU32(Theme::Text), ui.notice.c_str());
+    fg->AddRectFilled(min, max, ImGui::GetColorU32(Theme::NotesBg), 4.0f);
+    fg->AddRect(min, max, ImGui::GetColorU32(Theme::Danger), 4.0f);
+    fg->AddText(nullptr, 0.0f, ImVec2(min.x + padX, min.y + padY),
+                ImGui::GetColorU32(Theme::Text), ui.notice.c_str(), nullptr, maxW);
 }
 
 static void RenderUnsavedPopup(AppContext &ctx)
@@ -346,30 +236,30 @@ static void RenderUnsavedPopup(AppContext &ctx)
     AppUiState &ui = ctx.ui;
     if (ui.unsavedPromptOpen)
     {
-        ImGui::OpenPopup("Unsaved Changes");
+        ImGui::OpenPopup("Unsaved changes");
         ui.unsavedPromptOpen = false;
     }
-    if (ImGui::BeginPopupModal("Unsaved Changes", nullptr,
+    if (ImGui::BeginPopupModal("Unsaved changes", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextUnformatted("Save changes to your setlists before closing?");
-        if (ui.saveStatusVisible && !ui.saveStatusOk)
+        if (ui.saveFailed)
             ImGui::TextColored(Theme::Danger, "The setlists could not be saved.");
         ImGui::Spacing();
-        if (PrimaryButton("Save", ImVec2(110.0f, 0.0f)) && SaveSetlistsNow(ctx))
+        if (PrimaryButton("Save", ImVec2(Ui(110.0f), 0.0f)) && SaveSetlistsNow(ctx))
         {
             ui.exitRequested = true;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (DangerButton("Don't Save", ImVec2(130.0f, 0.0f)))
+        if (DangerButton("Don't save", ImVec2(Ui(130.0f), 0.0f)))
         {
             ui.discardOnExit = true;
             ui.exitRequested = true;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (SecondaryButton("Cancel", ImVec2(110.0f, 0.0f)))
+        if (SecondaryButton("Cancel", ImVec2(Ui(110.0f), 0.0f)))
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
@@ -380,10 +270,10 @@ static void RenderLoadFailedPopup(AppContext &ctx)
     AppUiState &ui = ctx.ui;
     if (ui.loadFailedPromptOpen)
     {
-        ImGui::OpenPopup("Setlists Not Loaded");
+        ImGui::OpenPopup("Setlists not loaded");
         ui.loadFailedPromptOpen = false;
     }
-    if (ImGui::BeginPopupModal("Setlists Not Loaded", nullptr,
+    if (ImGui::BeginPopupModal("Setlists not loaded", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::TextUnformatted(
@@ -393,7 +283,7 @@ static void RenderLoadFailedPopup(AppContext &ctx)
             "file is kept, with .unreadable added to its name if needed:");
         ImGui::TextDisabled("%s", ctx.setlists.GetUnreadableSaveFile().c_str());
         ImGui::Spacing();
-        if (PrimaryButton("OK", ImVec2(120.0f, 0.0f)))
+        if (PrimaryButton("OK", ImVec2(Ui(120.0f), 0.0f)))
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
@@ -402,44 +292,36 @@ static void RenderLoadFailedPopup(AppContext &ctx)
 void RenderApp(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    ImGuiIO &io = ImGui::GetIO();
+    const ImGuiIO &io = ImGui::GetIO();
     const ImGuiViewport *viewport = ImGui::GetMainViewport();
-
-    SyncSelectionToPlayback(ctx);
-
-    if (ui.saveStatusVisible)
-    {
-        ui.saveStatusTimer -= io.DeltaTime;
-        if (ui.saveStatusTimer <= 0.0f)
-            ui.saveStatusVisible = false;
-    }
 
     if (ui.performMode && !ctx.viewer.IsLoaded())
         ExitPerformMode(ctx);
 
     if (ui.performMode)
     {
-        if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f ||
-            ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)
             ui.perfLastActivity = ImGui::GetTime();
         RenderPerformanceMode(ctx, viewport);
     }
     else
     {
-        RenderMainMenuBar(ctx);
-
         const Layout layout = ComputeLayout(ctx, viewport);
-        RenderToolbar(ctx, layout);
-        RenderSidebar(ctx, layout);
+        RenderPanel(ctx, layout);
+        RenderAddSongs(ctx, layout);
         RenderPageStrip(ctx, layout);
         RenderCanvas(ctx, layout);
-        RenderInspector(ctx, layout);
-        RenderSplitters(ctx, layout);
+        HandlePanelEdge(ui, layout);
+        RenderSettingsPopup(ui);
         RenderLoadFailedPopup(ctx);
         RenderUnsavedPopup(ctx);
     }
     RenderNotice(ui, viewport);
 
+    RunLater();
+    // The edited field may have gone away without a final event.
+    if (!IsEditingText())
+        CommitTyping(ctx);
     HandleGlobalShortcuts(ctx);
     TickAutosave(ctx);
 }

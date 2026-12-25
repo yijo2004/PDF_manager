@@ -25,6 +25,8 @@ public:
     void Commit(const std::string &label);
     /** Accept a change that should not be a step of its own. */
     void Amend();
+    /** Drop changes made since the last step. */
+    void Revert();
 
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }

@@ -65,10 +65,14 @@ public:
      */
     size_t GetFileCount() const { return m_files.size(); }
 
+    /** Changes whenever the list of files may have changed. */
+    unsigned int GetRevision() const { return m_revision; }
+
 private:
     void ScanFolder();
     
     std::string m_folderPath;
     std::string m_folderName;
     std::vector<PdfEntry> m_files;
+    unsigned int m_revision = 0;
 };

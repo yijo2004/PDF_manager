@@ -196,7 +196,8 @@ public:
 
     Setlist *GetSetlist(size_t index);
     const Setlist *GetSetlist(size_t index) const;
-
+    /** Index of the setlist with this id, or -1. */
+    int FindSetlistById(uint64_t id) const;
 
     bool IsActive() const { return m_activeSetlistIndex >= 0; }
     int GetActiveSetlistIndex() const { return m_activeSetlistIndex; }
@@ -213,6 +214,9 @@ public:
      * @return true if activated, false if the setlist was empty or load failed.
      */
     bool ActivateSetlist(size_t index, DocumentViewer &viewer);
+
+    /** Make an item current when its file is already open in the viewer. */
+    bool SetActiveItem(size_t setlistIndex, size_t itemIndex);
 
     /**
      * @brief Deactivate the current setlist, returning to normal navigation.
@@ -270,7 +274,6 @@ private:
     /** Returns the version of the file, or 0 if it can't be read. */
     int ParseSaveFile(std::istream &in);
     const Setlist *GetActiveSetlist() const;
-    int FindSetlistById(uint64_t id) const;
 
     std::vector<Setlist> m_setlists;
     std::vector<SetlistFolder> m_folders;

@@ -86,6 +86,7 @@ void PdfLibrary::Clear()
     m_folderPath.clear();
     m_folderName.clear();
     m_files.clear();
+    m_revision++;
 }
 
 void PdfLibrary::Refresh()
@@ -99,6 +100,7 @@ void PdfLibrary::Refresh()
 
 void PdfLibrary::ScanFolder()
 {
+    m_revision++;
     const fs::path folderPath = PathFromUtf8(m_folderPath);
 
     try

@@ -16,6 +16,7 @@
 
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -26,55 +27,24 @@
 #include "pdf_library.h"
 #include "pdf_viewer.h"
 #include "setlist_gen.h"
+#include "setlist_history.h"
 #include "ui_actions.h"
 #include "ui_app.h"
 #include "ui_state.h"
 
-static int FindRestoredSetlistIndex(const SetlistManager &setlistManager,
-                                    const AppUiState &uiState)
+static void CaptureSessionState(AppContext &ctx)
 {
-    const auto &setlists = setlistManager.GetSetlists();
+    AppUiState &ui = ctx.ui;
+    ui.lastLibraryPath = ctx.library.IsLoaded() ? ctx.library.GetFolderPath() : "";
 
-    if (!uiState.lastSetlistName.empty())
-    {
-        for (size_t i = 0; i < setlists.size(); i++)
-        {
-            if (setlists[i].GetName() == uiState.lastSetlistName)
-                return static_cast<int>(i);
-        }
-    }
-
-    if (uiState.lastSetlistIndex >= 0 &&
-        uiState.lastSetlistIndex < static_cast<int>(setlists.size()))
-    {
-        return uiState.lastSetlistIndex;
-    }
-
-    return -1;
-}
-
-static void CaptureSessionState(AppUiState &uiState,
-                                const PdfLibrary &library,
-                                const SetlistManager &setlistManager)
-{
-    const int selectedSetlistIndex = uiState.selectedSetlistIndex;
-    uiState.lastLibraryPath =
-        library.IsLoaded() ? library.GetFolderPath() : "";
-
-    int setlistIndex = setlistManager.IsActive()
-                           ? setlistManager.GetActiveSetlistIndex()
-                           : selectedSetlistIndex;
-    uiState.lastSetlistIndex = setlistIndex;
-    uiState.lastSetlistName.clear();
-
-    if (setlistIndex >= 0 &&
-        setlistIndex < static_cast<int>(setlistManager.GetSetlistCount()))
-    {
-        const Setlist *setlist =
-            setlistManager.GetSetlist(static_cast<size_t>(setlistIndex));
-        if (setlist)
-            uiState.lastSetlistName = setlist->GetName();
-    }
+    int index = ctx.setlists.GetActiveSetlistIndex();
+    ui.lastItemIndex = (std::max)(0, ctx.setlists.GetActiveItemIndex());
+    const Setlist *setlist =
+        index >= 0 ? ctx.setlists.GetSetlist(static_cast<size_t>(index)) : nullptr;
+    if (!setlist && ui.panelView == PanelView::Setlist)
+        setlist = OpenedSetlist(ctx, &index);
+    ui.lastSetlistIndex = setlist ? index : -1;
+    ui.lastSetlistName = setlist ? setlist->GetName() : "";
 }
 
 int main(int, char **)
@@ -92,10 +62,9 @@ int main(int, char **)
     PdfViewer viewer;
     SetlistManager setlistManager;
     AppUiState uiState;
-    AppContext ctx{library, viewer, setlistManager, uiState};
+    SetlistHistory history(setlistManager);
+    AppContext ctx{library, viewer, setlistManager, history, uiState};
     LoadUiSettings(uiState);
-    uiState.activeFontMode = uiState.fontMode;
-    uiState.activeFontSizePx = uiState.fontSizePx;
 
     if (uiState.restoreLastSession && !uiState.lastLibraryPath.empty())
     {
@@ -111,33 +80,23 @@ int main(int, char **)
                                         SetlistManager::GetOldSavePath()))
         {
             printf("[App] Loaded setlists\n");
+            history.Reset();
             if (uiState.restoreLastSession)
-            {
-                uiState.selectedSetlistIndex =
-                    FindRestoredSetlistIndex(setlistManager, uiState);
-                if (uiState.selectedSetlistIndex >= 0)
-                {
-                    uiState.sidebarVisible = true;
-                    uiState.sidebarTab = SidebarTab::Setlists;
-                    uiState.setlistEditorOpen = true;
-                    // Load the first song so the page is ready, but don't
-                    // start performing automatically.
-                    setlistManager.ActivateSetlist(
-                        static_cast<size_t>(uiState.selectedSetlistIndex),
-                        viewer);
-                }
-            }
-            else if (setlistManager.GetSetlistCount() > 0)
-            {
-                uiState.selectedSetlistIndex = 0;
-            }
+                RestoreSession(ctx);
         }
         uiState.loadFailedPromptOpen = setlistManager.HasUnreadableSaveFile();
     }
 
+    bool wasFocused = true;
     while (true)
     {
         glfwPollEvents();
+        // Charts may have been moved while another app was in front.
+        const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+        if (focused && !wasFocused)
+            uiState.missingFilesStale = true;
+        wasFocused = focused;
+
         if (glfwWindowShouldClose(window) || uiState.exitRequested)
         {
             if (ConfirmExit(ctx))
@@ -148,13 +107,13 @@ int main(int, char **)
         // Update viewer (renders page if needed)
         viewer.Update();
         uiState.autoFontSizePx = ChooseAutoAppFontSizePx(window);
-        CaptureSessionState(uiState, library, setlistManager);
+        CaptureSessionState(ctx);
 
         // Begin ImGui frame
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
-        ApplyAppFont(window, uiState.activeFontMode == AppFontMode::Manual,
-                     uiState.activeFontSizePx);
+        ApplyAppFontSize(window, uiState.fontMode == AppFontMode::Manual,
+                         uiState.fontSizePx);
         ImGui::NewFrame();
 
         ImGuiIO &io = ImGui::GetIO();
@@ -165,7 +124,7 @@ int main(int, char **)
         int displayW, displayH;
         glfwGetFramebufferSize(window, &displayW, &displayH);
         glViewport(0, 0, displayW, displayH);
-        glClearColor(0.07f, 0.08f, 0.11f, 1.00f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -191,7 +150,7 @@ int main(int, char **)
         if (setlistManager.SaveToFile(savePath))
             printf("[App] Saved setlists to %s\n", savePath.c_str());
     }
-    CaptureSessionState(uiState, library, setlistManager);
+    CaptureSessionState(ctx);
     SaveUiSettings(uiState);
 
     // Cleanup

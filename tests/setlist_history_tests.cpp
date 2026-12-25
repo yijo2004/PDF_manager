@@ -183,3 +183,26 @@ TEST(opening_a_folder_is_not_an_undo_step)
     CHECK_EQ(manager.GetSetlist(0)->GetItemCount(), 1u);
     CHECK(!history.CanUndo());
 }
+
+TEST(revert_drops_changes_since_the_last_step)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "Gig", {"a"});
+    SetlistHistory history(manager);
+    manager.SetItemDetails(0, 0, {"G", 0, ""});
+    history.Revert();
+    CHECK_EQ(manager.GetSetlist(0)->GetItems()[0].key, "");
+    CHECK(manager.GetSongDetails("a") == nullptr);
+    CHECK(!history.CanUndo());
+}
+
+TEST(a_song_can_be_made_current_without_reloading_it)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "Gig", {"a", "b"});
+    CHECK(manager.SetActiveItem(0, 1));
+    CHECK_EQ(manager.GetActiveItemIndex(), 1);
+    CHECK(!manager.SetActiveItem(0, 2));
+    CHECK(!manager.SetActiveItem(1, 0));
+    CHECK_EQ(manager.GetActiveItemIndex(), 1);
+}

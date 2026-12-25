@@ -9,7 +9,6 @@
 
 #include <cstdio>
 #include <filesystem>
-#include <vector>
 #include <string>
 
 #include "imgui.h"
@@ -25,16 +24,6 @@ static void GlfwErrorCallback(int error, const char *description)
 {
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
 }
-
-struct AppFontBucket
-{
-    int sizePx = 0;
-    ImFont *font = nullptr;
-};
-
-static const int APP_FONT_SIZES[] = {18, 20, 22, 24, 26, 30};
-static std::vector<AppFontBucket> g_appFonts;
-static ImFont *g_fallbackFont = nullptr;
 
 static std::string RuntimeAssetPath(const char *filename)
 {
@@ -52,6 +41,36 @@ static std::string RuntimeAssetPath(const char *filename)
     }
 #endif
     return ExecutableSiblingPath(filename);
+}
+
+/**
+ * Load one weight of the UI font. font.ttf is merged behind it because Plex has
+ * no hanja or kana. Falls back to font.ttf alone, then to ImGui's own font.
+ */
+static ImFont *LoadUiFont(const char *filename)
+{
+    ImGuiIO &io = ImGui::GetIO();
+    ImFontConfig config;
+    config.Flags |= ImFontFlags_NoLoadError;
+    ImFont *font = io.Fonts->AddFontFromFileTTF(
+        RuntimeAssetPath(filename).c_str(), 0.0f, &config);
+    if (!font)
+        printf("Failed to load %s.\n", filename);
+
+    config.MergeMode = font != nullptr;
+    ImFont *fallback = io.Fonts->AddFontFromFileTTF(
+        RuntimeAssetPath("font.ttf").c_str(), 0.0f, &config);
+    if (font)
+        return font;
+    return fallback ? fallback : io.Fonts->AddFontDefault();
+}
+
+static void LoadAppFonts()
+{
+    ImFont *regular = LoadUiFont("IBMPlexSansKR-Regular.ttf");
+    ImFont *semibold = LoadUiFont("IBMPlexSansKR-SemiBold.ttf");
+    ImGui::GetIO().FontDefault = regular;
+    SetAppFonts(regular, semibold);
 }
 
 GLFWwindow *InitWindow(int width, int height, const char *title)
@@ -116,45 +135,13 @@ void InitImGui(GLFWwindow *window, const char *glslVersion)
     io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 #endif
 
-    // Load custom font sizes with Korean support from the executable directory.
-    const std::string fontPath = RuntimeAssetPath("font.ttf");
-    const ImWchar *koreanRanges = io.Fonts->GetGlyphRangesKorean();
-    g_appFonts.clear();
-    g_appFonts.reserve(sizeof(APP_FONT_SIZES) / sizeof(APP_FONT_SIZES[0]));
-    for (int sizePx : APP_FONT_SIZES)
-    {
-        ImFont *font = io.Fonts->AddFontFromFileTTF(
-            fontPath.c_str(), static_cast<float>(sizePx), nullptr,
-            koreanRanges);
-        if (font)
-            g_appFonts.push_back({sizePx, font});
-    }
-
-    if (g_appFonts.empty())
-    {
-        printf("Failed to load font, using default.\n");
-        g_fallbackFont = io.Fonts->AddFontDefault();
-    }
-    else
-    {
-        g_fallbackFont = g_appFonts.front().font;
-        for (const AppFontBucket &bucket : g_appFonts)
-        {
-            if (bucket.sizePx == 22)
-            {
-                g_fallbackFont = bucket.font;
-                break;
-            }
-        }
-    }
-
+    LoadAppFonts();
     ApplyCustomTheme();
 
     // Adjust style for multi-viewport
     if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
     {
         ImGuiStyle &style = ImGui::GetStyle();
-        style.WindowRounding = 6.0f;
         style.Colors[ImGuiCol_WindowBg].w = 1.0f;
     }
 
@@ -178,31 +165,18 @@ int ChooseAutoAppFontSizePx(GLFWwindow *window)
     }
 
     if (displayH < 900)
-        return 20;
-    if (displayH < 1440)
         return 22;
-    if (displayH < 2160)
+    if (displayH < 1440)
         return 24;
+    if (displayH < 2160)
+        return 26;
     return 30;
 }
 
-static ImFont *FindAppFont(int sizePx)
+void ApplyAppFontSize(GLFWwindow *window, bool manualMode, int fontSizePx)
 {
-    for (const AppFontBucket &bucket : g_appFonts)
-    {
-        if (bucket.sizePx == sizePx)
-            return bucket.font;
-    }
-    return g_fallbackFont;
-}
-
-void ApplyAppFont(GLFWwindow *window, bool manualMode, int fontSizePx)
-{
-    ImGuiIO &io = ImGui::GetIO();
-    int activeSize = manualMode ? fontSizePx : ChooseAutoAppFontSizePx(window);
-    ImFont *font = FindAppFont(activeSize);
-    if (font)
-        io.FontDefault = font;
+    ImGui::GetStyle().FontSizeBase = static_cast<float>(
+        manualMode ? fontSizePx : ChooseAutoAppFontSizePx(window));
 }
 
 void Shutdown(GLFWwindow *window)
