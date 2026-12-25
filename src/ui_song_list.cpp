@@ -222,7 +222,7 @@ void DrawSongList(AppContext &ctx, SongListMode mode, float footerH)
     }
     else
     {
-        DrawBackLink(ctx, "Setlists");
+        DrawBackLink(ctx, "Setlists", Icon::None);
         ImGui::SetCursorPos(ImVec2(pad, Ui(38.0f)));
         PushText(TextStyle::SetlistName);
         ImGui::TextUnformatted("All songs");
@@ -246,7 +246,7 @@ void DrawSongList(AppContext &ctx, SongListMode mode, float footerH)
     const std::string count =
         (add ? std::to_string(ctx.library.GetFileCount())
              : CountText(ctx.library.GetFileCount(), "song")) +
-        " in " + ctx.library.GetFolderName();
+        " in " + ComposeHangul(ctx.library.GetFolderName());
     ImGui::TextDisabled("%s", FitText(count, width - pad * 2.0f).c_str());
     PopText();
 

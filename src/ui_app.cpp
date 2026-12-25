@@ -1,6 +1,7 @@
 #include "ui_app.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,34 @@ bool PopupOpen()
                                            ImGuiPopupFlags_AnyPopupLevel);
 }
 
+void HandleEdit(AppContext &ctx, EditEvent event, const char *label,
+                std::function<void()> apply)
+{
+    if (event == EditEvent::None)
+        return;
+    Later([&ctx, event, label = std::string(label), apply = std::move(apply)] {
+        if (event == EditEvent::Cancelled)
+        {
+            RevertTyping(ctx);
+            return;
+        }
+        NoteTyping(ctx, label);
+        apply();
+        if (event == EditEvent::Finished)
+            CommitTyping(ctx);
+    });
+}
+
+void HandleNameEdit(AppContext &ctx, EditEvent event, const char *label,
+                    const std::string &name, std::function<void()> apply)
+{
+    // An empty name is never stored; leaving it empty brings the old one back.
+    if (event == EditEvent::Finished && name.empty())
+        Later([&ctx] { RevertTyping(ctx); });
+    else if (event == EditEvent::Cancelled || !name.empty())
+        HandleEdit(ctx, event, label, std::move(apply));
+}
+
 // =============================================================================
 // Layout
 // =============================================================================
@@ -42,13 +71,16 @@ static Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport
     l.size = viewport->WorkSize;
 
     // Before a folder is chosen, the only thing to show is that choice.
-    const bool firstRun = !ctx.library.IsLoaded() && !ctx.viewer.IsLoaded() &&
+    l.firstRun = !ctx.library.IsLoaded() && !ctx.viewer.IsLoaded() &&
                           ctx.setlists.GetSetlistCount() == 0;
-    if (ui.panelVisible && !firstRun)
+    if (ui.panelVisible && !l.firstRun)
         l.panelW = std::clamp(l.size.x * ui.panelWidthRatio, Ui(300.0f),
                               (std::max)(Ui(300.0f), l.size.x * 0.45f));
 
     const float minPage = Ui(280.0f);
+    const bool home = ui.panelView == PanelView::Home;
+    if (!l.firstRun && !home && (ctx.viewer.IsLoaded() || !ui.panelVisible))
+        l.barH = Ui(56.0f);
     const bool addSongs = ui.addSongsOpen && l.panelW > 0.0f;
     if (addSongs)
     {
@@ -58,10 +90,23 @@ static Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport
         if (rest - l.addSongsW < minPage)
             l.addSongsW = rest;
     }
+    // Details belong to the current song, not to a chart being looked at.
+    if (ui.panelView == PanelView::Setlist && !addSongs && !ui.previewing &&
+        ctx.setlists.IsActive())
+    {
+        const float detailsW = Ui(320.0f);
+        l.detailsFit = l.CanvasW() - detailsW >= minPage;
+        if (ui.showDetails && l.detailsFit)
+            l.detailsW = detailsW;
+    }
     const float stripW = Ui(130.0f);
-    if (ui.showPageStrip && ctx.viewer.IsLoaded() &&
+    if (!home && ui.showPageStrip && ctx.viewer.IsLoaded() &&
         l.CanvasW() - stripW >= minPage)
         l.stripW = stripW;
+
+    // Windows start on whole pixels; anything else leaves gaps between them.
+    for (float *length : {&l.panelW, &l.addSongsW, &l.stripW, &l.detailsW, &l.barH})
+        *length = std::floor(*length);
     return l;
 }
 
@@ -142,14 +187,15 @@ static void HandleGlobalShortcuts(AppContext &ctx)
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma))
         ui.settingsOpen = true;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B))
-        ui.panelVisible = !ui.panelVisible;
+        TogglePanel(ctx);
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_I))
-        ui.showSongNotes = !ui.showSongNotes;
+        ui.showDetails = !ui.showDetails;
 
     if (!ui.performMode)
     {
         // Undo repeats while held, like it does in a text field.
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z,
+                                     ImGuiInputFlags_Repeat))
             UndoEdit(ctx);
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift |
                                      ImGuiKey_Z) ||
@@ -160,7 +206,9 @@ static void HandleGlobalShortcuts(AppContext &ctx)
             RemoveFocusedSong(ctx);
     }
 
-    if (ctx.viewer.IsLoaded())
+    // On the setlists screen a chart may be open, but it isn't visible.
+    if (ctx.viewer.IsLoaded() &&
+        (ui.performMode || ui.panelView != PanelView::Home))
     {
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Equal) ||
             ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_KeypadAdd))
@@ -309,8 +357,10 @@ void RenderApp(AppContext &ctx)
         const Layout layout = ComputeLayout(ctx, viewport);
         RenderPanel(ctx, layout);
         RenderAddSongs(ctx, layout);
+        RenderToolbar(ctx, layout);
         RenderPageStrip(ctx, layout);
         RenderCanvas(ctx, layout);
+        RenderSongDetails(ctx, layout);
         HandlePanelEdge(ui, layout);
         RenderSettingsPopup(ui);
         RenderLoadFailedPopup(ctx);
@@ -319,8 +369,9 @@ void RenderApp(AppContext &ctx)
     RenderNotice(ui, viewport);
 
     RunLater();
-    // The edited field may have gone away without a final event.
-    if (!IsEditingText())
+    // The edited field may have gone away without a final event. Holding a
+    // button such as the tempo's + is one edit too.
+    if (!IsEditingText() && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
         CommitTyping(ctx);
     HandleGlobalShortcuts(ctx);
     TickAutosave(ctx);

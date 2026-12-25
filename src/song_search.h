@@ -20,3 +20,11 @@ int SearchScore(const std::string &name, const std::string &query);
 /** Indices of the matching names, best first; equal matches keep their order. */
 std::vector<size_t> SearchNames(const std::vector<std::string> &names,
                                 const std::string &query);
+
+/**
+ * The same, followed by those that match only in their contents. `contents`
+ * has one entry for each name. Nothing is listed twice.
+ */
+std::vector<size_t> SearchNames(const std::vector<std::string> &names,
+                                const std::vector<std::string> &contents,
+                                const std::string &query);

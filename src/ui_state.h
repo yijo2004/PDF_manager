@@ -24,7 +24,7 @@ enum class FitMode
 /** What the left panel shows. */
 enum class PanelView
 {
-    Home,    // all setlists
+    Home,    // folders, with the setlists in the main area
     Setlist, // the setlist in openSetlistId
     AllSongs
 };
@@ -35,7 +35,9 @@ struct AppUiState
     bool panelVisible = true;
     PanelView panelView = PanelView::Home;
     bool addSongsOpen = false;
-    bool showSongNotes = true;
+    bool showDetails = true;
+    /** Folder chosen on the setlists screen; empty for all setlists. */
+    std::string homeFolder;
     bool showPageStrip = false;
     bool settingsOpen = false;
     FitMode fitMode = FitMode::Page;

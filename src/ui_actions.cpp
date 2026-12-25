@@ -275,6 +275,11 @@ void ShowHome(AppContext &ctx)
 {
     if (ctx.ui.addSongsOpen)
         CloseAddSongs(ctx);
+    if (ctx.ui.panelView == PanelView::Setlist)
+    {
+        const Setlist *setlist = OpenedSetlist(ctx);
+        ctx.ui.homeFolder = setlist ? setlist->GetFolder() : "";
+    }
     ctx.ui.panelVisible = true;
     ctx.ui.panelView = PanelView::Home;
 }
@@ -324,7 +329,29 @@ void CreateFolderAndRename(AppContext &ctx, int setlistToMove)
                                          name);
     CommitEdit(ctx, "New folder");
     ShowHome(ctx);
+    ctx.ui.homeFolder = name;
     ctx.ui.renameFolder = name;
+}
+
+void DeleteFolder(AppContext &ctx, const std::string &name)
+{
+    const auto &folders = ctx.setlists.GetFolders();
+    for (size_t i = 0; i < folders.size(); i++)
+    {
+        if (folders[i].name != name)
+            continue;
+        const std::string label = "Deleted " + name;
+        ctx.setlists.RemoveFolder(i);
+        CommitEdit(ctx, label, true);
+        return;
+    }
+}
+
+void TogglePanel(AppContext &ctx)
+{
+    if (ctx.ui.panelVisible && ctx.ui.addSongsOpen)
+        CloseAddSongs(ctx);
+    ctx.ui.panelVisible = !ctx.ui.panelVisible;
 }
 
 void RemoveSong(AppContext &ctx, int setlistIndex, int itemIndex)
@@ -540,6 +567,9 @@ void GoPrevious(AppContext &ctx)
 void EnterPerformMode(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
+    // Nothing on the setlists screen says which setlist this would perform.
+    if (ui.panelView == PanelView::Home)
+        return;
     if (ui.addSongsOpen)
         CloseAddSongs(ctx);
 

@@ -19,10 +19,13 @@ inline constexpr ImVec4 Panel = Rgb(0x172127);
 inline constexpr ImVec4 NotesBg = Rgb(0x10181D);
 inline constexpr ImVec4 Canvas = Rgb(0x26333B);
 inline constexpr ImVec4 AddPanel = Rgb(0x202C34);
+/** Toolbar and song details */
+inline constexpr ImVec4 Toolbar = Rgb(0x1D2930);
 inline constexpr ImVec4 Hover = Rgb(0x2A3942);
 inline constexpr ImVec4 Text = Rgb(0xE6ECEE);
 inline constexpr ImVec4 TextDim = Rgb(0x93A5AE);
 inline constexpr ImVec4 Outline = Rgb(0x6A7F8A);
+inline constexpr ImVec4 FieldBorder = Rgb(0x4F616C);
 /** Only ever marks the current song. */
 inline constexpr ImVec4 Current = Rgb(0xE8BC3A);
 inline constexpr ImVec4 OnCurrent = Rgb(0x172127);
@@ -36,17 +39,26 @@ enum class TextStyle
     PanelTitle,
     SetlistName,
     Strong,
+    RowTitle,
     Bar, // Perform mode's bar
     BarStrong
 };
 
 enum class Icon
 {
+    None,
     Prev,
     Next,
     Down,
     Close,
     Panel,
+    Details,
+    Thumbnails,
+    Folder,
+    List,
+    Note,
+    Plus,
+    Minus,
     Search,
     Grip,
     More
@@ -62,8 +74,12 @@ void PushText(TextStyle style);
 void PopText();
 
 // Buttons
-bool PrimaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
-bool SecondaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
+bool PrimaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0),
+                   Icon icon = Icon::None);
+bool SecondaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0),
+                     Icon icon = Icon::None);
+/** Width that fits the label, its icon and some space around them. */
+float ButtonWidth(const char *label, Icon icon = Icon::None);
 bool DangerButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
 
 /** Square, frameless icon button drawn with vector shapes. */
@@ -99,13 +115,10 @@ struct EditOptions
     const char *hint = "";
     ImVec4 color = Theme::Text;
     ImVec4 hoverColor = Theme::Hover;
-    bool multiline = false;
-    bool alignRight = false;
     /** Clicks start editing. If false, only `begin` does. */
     bool enabled = true;
     /** Start editing now. */
     bool begin = false;
-    ImGuiInputTextFlags flags = 0;
 };
 
 /** True while a text is being edited, and in the frame that ended it. */
@@ -113,8 +126,25 @@ bool IsEditingText();
 /** Plain text that turns into a field when clicked. */
 EditEvent EditableText(const char *id, std::string &text,
                        const EditOptions &options);
-/** Height EditableText will take with the current font. */
-float EditableTextHeight(const std::string &text, const EditOptions &options);
+
+enum class FieldKind
+{
+    Text,
+    Number, // digits only
+    Multiline
+};
+/**
+ * A field with a visible box, always ready for typing. Reports the same events
+ * as EditableText. maxBytes limits the length; 0 means no limit.
+ */
+EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
+                     FieldKind kind = FieldKind::Text, size_t maxBytes = 0,
+                     bool boxed = true);
+/**
+ * The box of a field that shares it with buttons. Draw it first, then the field
+ * with this id and boxed = false.
+ */
+void DrawFieldBox(const char *id, ImVec2 size);
 
 /** A full-width row in a list. Its button is the last item submitted. */
 struct ListRowState

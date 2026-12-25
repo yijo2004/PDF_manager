@@ -5,6 +5,7 @@
 
 #include "imgui.h"
 #include "ui_state.h"
+#include "ui_theme.h"
 
 #ifdef __APPLE__
 #define SC(key) "Cmd+" key
@@ -14,7 +15,10 @@
 
 class Setlist;
 
-/** Screen regions, left to right: panel, Add songs, thumbnails, page. */
+/**
+ * Screen regions, left to right: panel, Add songs, thumbnails, page, details.
+ * The toolbar is above the thumbnails and the page.
+ */
 struct Layout
 {
     ImVec2 origin;
@@ -22,11 +26,20 @@ struct Layout
     float panelW = 0.0f;
     float addSongsW = 0.0f;
     float stripW = 0.0f;
+    float detailsW = 0.0f;
+    float barH = 0.0f;
+    /** The window is wide enough for song details. */
+    bool detailsFit = false;
+    /** No charts folder and no setlists yet: only that choice is shown. */
+    bool firstRun = false;
 
     float AddSongsX() const { return origin.x + panelW; }
     float StripX() const { return AddSongsX() + addSongsW; }
     float CanvasX() const { return StripX() + stripW; }
-    float CanvasW() const { return origin.x + size.x - CanvasX(); }
+    float CanvasW() const { return DetailsX() - CanvasX(); }
+    float CanvasY() const { return origin.y + barH; }
+    float CanvasH() const { return size.y - barH; }
+    float DetailsX() const { return origin.x + size.x - detailsW; }
 };
 
 inline constexpr ImGuiWindowFlags kPaneFlags =
@@ -41,6 +54,15 @@ void RenderApp(AppContext &ctx);
  * replaces setlists or songs while they are being drawn.
  */
 void Later(std::function<void()> action);
+/**
+ * Turn an edit into saved changes. `apply` stores the text typed so far and
+ * runs at the end of the frame.
+ */
+void HandleEdit(AppContext &ctx, EditEvent event, const char *label,
+                std::function<void()> apply);
+/** The same for a name, which can't be left empty. */
+void HandleNameEdit(AppContext &ctx, EditEvent event, const char *label,
+                    const std::string &name, std::function<void()> apply);
 /** True while a menu or prompt is open. */
 bool PopupOpen();
 
@@ -56,7 +78,9 @@ void DrawSetlistActions(AppContext &ctx, int setlistIndex);
 /** Problems with saving. Returns false if there is nothing to say. */
 bool DrawSaveStatus(AppContext &ctx, float width);
 /** Link back to the list of setlists, with the given text. */
-void DrawBackLink(AppContext &ctx, const std::string &text);
+void DrawBackLink(AppContext &ctx, const std::string &text, Icon icon);
+/** Quiet, frameless button for the "..." menus. */
+bool MoreButton(const char *id, const char *tooltip);
 /** Space at the left and right of everything in the panels. */
 float PanelPadding();
 float RowHeight();
@@ -66,9 +90,9 @@ std::string CountText(size_t count, const char *noun);
 /** Columns of a list of songs, measured from the left of the row. */
 struct SongColumns
 {
-    float name, nameW, key, keyW, tempo, tempoW;
+    float name, nameW, note, key, keyW, tempo, tempoW;
 };
-SongColumns SetlistColumns(float rowW, float nameX);
+SongColumns SetlistColumns(float rowW, float nameX, bool hasNotes = false);
 
 // Drag and drop payloads, each holding an int index
 inline constexpr const char *kDragLibrarySong = "LIBRARY_SONG";
@@ -79,7 +103,10 @@ void DragSource(const char *type, int index, const std::string &name);
 
 // Each fills the current window down to footerH above its bottom.
 // ui_setlists_home.cpp
-void DrawSetlistsHome(AppContext &ctx, float footerH);
+/** Folders, in the panel. */
+void DrawFolders(AppContext &ctx, float footerH);
+/** The setlists of the chosen folder, filling the current window. */
+void DrawSetlists(AppContext &ctx);
 // ui_setlist_view.cpp
 void DrawSetlistView(AppContext &ctx, const Setlist &setlist, int index,
                      float footerH);
@@ -92,7 +119,11 @@ enum class SongListMode
 void DrawSongList(AppContext &ctx, SongListMode mode, float footerH);
 void RenderAddSongs(AppContext &ctx, const Layout &layout);
 
+// ui_song_details.cpp
+void RenderSongDetails(AppContext &ctx, const Layout &layout);
+
 // ui_viewer.cpp
+void RenderToolbar(AppContext &ctx, const Layout &layout);
 void RenderCanvas(AppContext &ctx, const Layout &layout);
 void RenderPageStrip(AppContext &ctx, const Layout &layout);
 

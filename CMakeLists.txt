@@ -145,6 +145,7 @@ set(APP_SOURCES
     src/ui_perform.cpp
     src/ui_setlist_view.cpp
     src/ui_setlists_home.cpp
+    src/ui_song_details.cpp
     src/ui_song_list.cpp
     src/ui_viewer.cpp
     src/pdf_viewer.cpp

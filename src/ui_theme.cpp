@@ -113,6 +113,10 @@ void PushText(TextStyle style)
     case TextStyle::Strong:
         font = g_semibold;
         break;
+    case TextStyle::RowTitle:
+        font = g_semibold;
+        scale = 18.0f / 16.0f;
+        break;
     case TextStyle::Bar:
         scale = 18.0f / 16.0f;
         break;
@@ -159,7 +163,8 @@ bool TextClipped(ImDrawList *dl, ImVec2 pos, float maxWidth, ImU32 color,
 
 static bool ColoredButton(const char *label, const ImVec2 &size,
                           const ImVec4 &fill, const ImVec4 &hover,
-                          const ImVec4 &text, const ImVec4 *outline)
+                          const ImVec4 &text, const ImVec4 *outline,
+                          Icon icon = Icon::None)
 {
     ImGui::PushStyleColor(ImGuiCol_Button, fill);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
@@ -170,7 +175,27 @@ static bool ColoredButton(const char *label, const ImVec2 &size,
         ImGui::PushStyleColor(ImGuiCol_Border, *outline);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
     }
-    const bool clicked = ImGui::Button(label, size);
+    bool clicked = false;
+    if (icon == Icon::None)
+    {
+        clicked = ImGui::Button(label, size);
+    }
+    else
+    {
+        clicked = ImGui::Button((std::string("##") + label).c_str(),
+                                ImVec2(size.x > 0.0f ? size.x
+                                                     : ButtonWidth(label, icon),
+                                       size.y));
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        const ImVec2 ts = ImGui::CalcTextSize(label);
+        const float iconW = Ui(24.0f);
+        const float x = (min.x + max.x - ts.x - iconW) * 0.5f;
+        const float y = (min.y + max.y) * 0.5f;
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        DrawIcon(dl, icon, ImVec2(x + Ui(8.0f), y), Ui(17.0f), U32(text));
+        dl->AddText(ImVec2(x + iconW, y - ts.y * 0.5f), U32(text), label);
+    }
     if (outline)
     {
         ImGui::PopStyleVar();
@@ -180,16 +205,22 @@ static bool ColoredButton(const char *label, const ImVec2 &size,
     return clicked;
 }
 
-bool PrimaryButton(const char *label, const ImVec2 &size)
+float ButtonWidth(const char *label, Icon icon)
 {
-    return ColoredButton(label, size, Theme::Text, ImVec4(1, 1, 1, 1),
-                         Theme::Panel, nullptr);
+    return ImGui::CalcTextSize(label).x + Ui(38.0f) +
+           (icon == Icon::None ? 0.0f : Ui(24.0f));
 }
 
-bool SecondaryButton(const char *label, const ImVec2 &size)
+bool PrimaryButton(const char *label, const ImVec2 &size, Icon icon)
+{
+    return ColoredButton(label, size, Theme::Text, ImVec4(1, 1, 1, 1),
+                         Theme::Panel, nullptr, icon);
+}
+
+bool SecondaryButton(const char *label, const ImVec2 &size, Icon icon)
 {
     return ColoredButton(label, size, ImVec4(0, 0, 0, 0), Theme::Hover,
-                         Theme::Text, &Theme::Outline);
+                         Theme::Text, &Theme::Outline, icon);
 }
 
 bool DangerButton(const char *label, const ImVec2 &size)
@@ -239,6 +270,8 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
 
     switch (icon)
     {
+    case Icon::None:
+        break;
     case Icon::Prev:
         chevron(at(10, 3), at(5, 8), at(10, 13));
         break;
@@ -255,6 +288,43 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
     case Icon::Panel:
         dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f * u, 0, stroke);
         line(at(6, 3), at(6, 13));
+        break;
+    case Icon::Details:
+        dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f * u, 0, stroke);
+        line(at(10, 3), at(10, 13));
+        break;
+    case Icon::Thumbnails:
+        for (float x : {2.0f, 9.0f})
+        {
+            for (float y : {2.0f, 9.0f})
+                dl->AddRect(at(x, y), at(x + 5.0f, y + 5.0f), col, 0.8f * u, 0,
+                            stroke);
+        }
+        break;
+    case Icon::Folder:
+    {
+        const ImVec2 points[6] = {at(1.5f, 13), at(1.5f, 3),  at(6, 3),
+                                  at(8, 5),     at(14.5f, 5), at(14.5f, 13)};
+        dl->AddPolyline(points, 6, col, ImDrawFlags_Closed, stroke);
+        break;
+    }
+    case Icon::List:
+        line(at(2.5f, 4), at(13.5f, 4));
+        line(at(2.5f, 8), at(13.5f, 8));
+        line(at(2.5f, 12), at(9.5f, 12));
+        break;
+    case Icon::Note:
+        dl->AddRect(at(3, 1.5f), at(13, 14.5f), col, 1.2f * u, 0, stroke);
+        line(at(5.5f, 5), at(10.5f, 5));
+        line(at(5.5f, 8), at(10.5f, 8));
+        line(at(5.5f, 11), at(8.5f, 11));
+        break;
+    case Icon::Plus:
+        line(at(3, 8), at(13, 8));
+        line(at(8, 3), at(8, 13));
+        break;
+    case Icon::Minus:
+        line(at(3, 8), at(13, 8));
         break;
     case Icon::Search:
         dl->AddCircle(at(7, 7), 4.2f * u, col, 0, stroke);
@@ -349,15 +419,6 @@ static bool InputTextStd(const char *label, std::string &value,
                             StdStringResizeCallback, &value);
 }
 
-static bool InputTextMultilineStd(const char *label, std::string &value,
-                           const ImVec2 &size, ImGuiInputTextFlags flags)
-{
-    flags |= ImGuiInputTextFlags_CallbackResize;
-    return ImGui::InputTextMultiline(label, value.data(),
-                                     value.capacity() + 1, size, flags,
-                                     StdStringResizeCallback, &value);
-}
-
 // -----------------------------------------------------------------------------
 // Editable text
 // -----------------------------------------------------------------------------
@@ -375,6 +436,16 @@ struct EditSession
     int lastFrame = 0;
 };
 EditSession g_edit;
+
+/** The InputField being typed in. */
+struct FieldSession
+{
+    ImGuiID id = 0;
+    std::string buffer;
+    bool modified = false;
+    int lastFrame = 0;
+};
+FieldSession g_field;
 int g_editEndedFrame = -1;
 
 ImVec2 EditPadding() { return ImVec2(Ui(6.0f), Ui(3.0f)); }
@@ -384,15 +455,8 @@ bool IsEditingText()
 {
     const int frame = ImGui::GetFrameCount();
     return (g_edit.id != 0 && frame <= g_edit.lastFrame + 1) ||
+           (g_field.id != 0 && frame <= g_field.lastFrame + 1) ||
            g_editEndedFrame == frame;
-}
-
-float EditableTextHeight(const std::string &text, const EditOptions &options)
-{
-    const char *shown = text.empty() ? options.hint : text.c_str();
-    return options.multiline
-               ? ImGui::CalcTextSize(shown, nullptr, false, options.width).y
-               : ImGui::GetTextLineHeight();
 }
 
 EditEvent EditableText(const char *id, std::string &text,
@@ -409,7 +473,7 @@ EditEvent EditableText(const char *id, std::string &text,
 
     if (g_edit.id != key)
     {
-        const ImVec2 size(options.width, EditableTextHeight(text, options));
+        const ImVec2 size(options.width, ImGui::GetTextLineHeight());
         bool clicked = false;
         if (options.enabled)
         {
@@ -433,22 +497,10 @@ EditEvent EditableText(const char *id, std::string &text,
         const ImU32 color =
             U32(empty ? WithAlpha(options.color, options.color.w * 0.65f)
                       : options.color);
-        if (options.multiline)
-        {
-            dl->AddText(nullptr, 0.0f, pos, color, source.c_str(), nullptr,
-                        options.width);
-        }
-        else
-        {
-            const std::string fitted = FitText(source, options.width);
-            const float shift =
-                options.alignRight
-                    ? options.width - ImGui::CalcTextSize(fitted.c_str()).x
-                    : 0.0f;
-            dl->AddText(ImVec2(pos.x + shift, pos.y), color, fitted.c_str());
-            if (fitted != source && options.enabled)
-                TooltipIfHovered(text.c_str());
-        }
+        const std::string fitted = FitText(source, options.width);
+        dl->AddText(pos, color, fitted.c_str());
+        if (fitted != source && options.enabled)
+            TooltipIfHovered(text.c_str());
 
         if (clicked || options.begin)
         {
@@ -476,25 +528,9 @@ EditEvent EditableText(const char *id, std::string &text,
         ImGui::SetKeyboardFocusHere();
         g_edit.focus = false;
     }
-    bool changed = false;
-    if (options.multiline)
-    {
-        const float lines = ImGui::GetTextLineHeight() * 4.0f;
-        const float textH = ImGui::CalcTextSize(g_edit.buffer.c_str(), nullptr,
-                                                false, options.width)
-                                .y +
-                            ImGui::GetTextLineHeight();
-        changed = InputTextMultilineStd(
-            id, g_edit.buffer,
-            ImVec2(width, (std::max)(lines, textH) + pad.y * 2.0f),
-            options.flags | ImGuiInputTextFlags_WordWrap);
-    }
-    else
-    {
-        ImGui::SetNextItemWidth(width);
-        changed = InputTextStd(id, g_edit.buffer,
-                               options.flags | ImGuiInputTextFlags_AutoSelectAll);
-    }
+    ImGui::SetNextItemWidth(width);
+    const bool changed =
+        InputTextStd(id, g_edit.buffer, ImGuiInputTextFlags_AutoSelectAll);
     const bool active = ImGui::IsItemActive();
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar(2);
@@ -521,6 +557,145 @@ EditEvent EditableText(const char *id, std::string &text,
 }
 
 // -----------------------------------------------------------------------------
+// Fields
+// -----------------------------------------------------------------------------
+
+namespace
+{
+struct FieldInput
+{
+    std::string *text;
+    FieldKind kind;
+    size_t maxBytes;
+};
+
+int FieldCallback(ImGuiInputTextCallbackData *data)
+{
+    const auto *input = static_cast<FieldInput *>(data->UserData);
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
+    {
+        input->text->resize(static_cast<size_t>(data->BufTextLen));
+        data->Buf = input->text->data();
+    }
+    else if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
+    {
+        return data->EventChar < '0' || data->EventChar > '9' ? 1 : 0;
+    }
+    else if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit &&
+             data->BufTextLen > static_cast<int>(input->maxBytes))
+    {
+        // Cut between characters, not inside one.
+        int end = static_cast<int>(input->maxBytes);
+        while (end > 0 && (static_cast<unsigned char>(data->Buf[end]) & 0xC0) == 0x80)
+            end--;
+        data->DeleteChars(end, data->BufTextLen - end);
+    }
+    return 0;
+}
+} // namespace
+
+void DrawFieldBox(const char *id, ImVec2 size)
+{
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const ImVec2 max(min.x + size.x, min.y + size.y);
+    const bool typing = ImGui::GetActiveID() == ImGui::GetID(id);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(min, max, U32(Theme::NotesBg), 4.0f);
+    dl->AddRect(min, max, U32(typing ? Theme::Text : Theme::FieldBorder), 4.0f);
+}
+
+EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
+                     FieldKind kind, size_t maxBytes, bool boxed)
+{
+    const ImGuiID key = ImGui::GetID(id);
+    const int frame = ImGui::GetFrameCount();
+    if (g_field.id == key && frame > g_field.lastFrame + 1)
+        g_field = FieldSession{};
+
+    // What is typed stays in the session: the stored text may be adjusted, and
+    // it only changes at the end of the frame.
+    const bool ours = g_field.id == key;
+    std::string idle = text;
+    std::string &buffer = ours ? g_field.buffer : idle;
+
+    FieldInput input{&buffer, kind, maxBytes};
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
+    if (kind == FieldKind::Number)
+        flags |= ImGuiInputTextFlags_CallbackCharFilter;
+    if (maxBytes > 0)
+        flags |= ImGuiInputTextFlags_CallbackEdit;
+
+    const bool typing = ImGui::GetActiveID() == key;
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, boxed ? 1.0f : 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border,
+                          typing ? Theme::Text : Theme::FieldBorder);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::NotesBg);
+    bool changed = false;
+    if (kind == FieldKind::Multiline)
+    {
+        changed = ImGui::InputTextMultiline(
+            id, buffer.data(), buffer.capacity() + 1, size,
+            flags | ImGuiInputTextFlags_WordWrap, FieldCallback, &input);
+    }
+    else
+    {
+        const float padY = (size.y - ImGui::GetFontSize()) * 0.5f;
+        // Numbers sit in the middle, between their buttons.
+        const float padX =
+            kind == FieldKind::Number
+                ? (std::max)(2.0f, (size.x - ImGui::CalcTextSize(buffer.c_str()).x) *
+                                       0.5f)
+                : ImGui::GetStyle().FramePadding.x;
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
+        ImGui::SetNextItemWidth(size.x);
+        changed = ImGui::InputText(id, buffer.data(), buffer.capacity() + 1,
+                                   flags | ImGuiInputTextFlags_AutoSelectAll,
+                                   FieldCallback, &input);
+        ImGui::PopStyleVar();
+    }
+    // Ask before anything else becomes the last item.
+    const bool ended = ImGui::IsItemDeactivated();
+    const bool active = ImGui::IsItemActive();
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar();
+
+    if (!ours && active && !ended)
+    {
+        g_field = FieldSession{key, buffer, false, frame};
+        if (!changed)
+            return EditEvent::None;
+        g_field.modified = true;
+        text = g_field.buffer;
+        return EditEvent::Changed;
+    }
+    if (!ours)
+        return EditEvent::None;
+
+    g_field.lastFrame = frame;
+    g_field.modified = g_field.modified || changed;
+    if (!active)
+    {
+        const bool modified = g_field.modified;
+        const std::string typed = buffer;
+        g_field = FieldSession{};
+        g_editEndedFrame = frame;
+        if (!modified)
+            return EditEvent::None;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            return EditEvent::Cancelled;
+        text = typed;
+        return EditEvent::Finished;
+    }
+    if (!changed)
+        return EditEvent::None;
+    text = g_field.buffer;
+    return EditEvent::Changed;
+}
+
+// -----------------------------------------------------------------------------
 // List rows
 // -----------------------------------------------------------------------------
 
@@ -537,7 +712,9 @@ ListRowState ListRow(const char *id, float width, float height,
     row.clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
     row.doubleClicked = ImGui::IsItemHovered() &&
                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-    row.hovered = ImGui::IsWindowHovered() &&
+    // Stays true while a button on the row is pressed.
+    row.hovered = ImGui::IsWindowHovered(
+                      ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
                   ImGui::IsMouseHoveringRect(row.min, max) &&
                   !ImGui::GetDragDropPayload();
 

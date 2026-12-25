@@ -20,13 +20,14 @@ std::string CountText(size_t count, const char *noun)
     return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
 }
 
-SongColumns SetlistColumns(float rowW, float nameX)
+SongColumns SetlistColumns(float rowW, float nameX, bool hasNotes)
 {
     SongColumns c;
     c.name = nameX;
     c.key = rowW - Ui(98.0f);
     c.keyW = Ui(38.0f);
-    c.nameW = c.key - c.name - Ui(16.0f);
+    c.note = c.key - Ui(20.0f);
+    c.nameW = c.key - c.name - Ui(hasNotes ? 38.0f : 16.0f);
     c.tempoW = Ui(34.0f);
     c.tempo = rowW - PanelPadding() - c.tempoW;
     return c;
@@ -104,6 +105,12 @@ void DrawSetlistActions(AppContext &ctx, int index)
     ImGui::PopStyleColor();
 }
 
+/** New setlists go in the folder on screen. */
+static std::string NewSetlistFolder(const AppUiState &ui)
+{
+    return ui.panelView == PanelView::Home ? ui.homeFolder : "";
+}
+
 void DrawAppMenu(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
@@ -116,7 +123,9 @@ void DrawAppMenu(AppContext &ctx)
         ImGui::Separator();
     }
     if (ImGui::MenuItem("New setlist"))
-        Later([&ctx] { CreateSetlistAndOpen(ctx, ""); });
+        Later([&ctx, folder = NewSetlistFolder(ui)] {
+            CreateSetlistAndOpen(ctx, folder);
+        });
     if (ImGui::MenuItem("New folder"))
         Later([&ctx] { CreateFolderAndRename(ctx); });
     if (ImGui::MenuItem("Undo", SC("Z"), false, ctx.history.CanUndo()))
@@ -133,10 +142,12 @@ void DrawAppMenu(AppContext &ctx)
     if (ImGui::MenuItem("Close chart", nullptr, false, hasDoc))
         Later([&ctx] { CloseDocument(ctx); });
     ImGui::Separator();
-    if (ImGui::MenuItem("Perform", "F5", false, hasDoc || index >= 0))
+    if (ImGui::MenuItem("Perform", "F5", false,
+                        ui.panelView != PanelView::Home && (hasDoc || index >= 0)))
         Later([&ctx] { EnterPerformMode(ctx); });
-    ImGui::MenuItem("Show this panel", SC("B"), &ui.panelVisible);
-    ImGui::MenuItem("Show notes", SC("I"), &ui.showSongNotes);
+    if (ImGui::MenuItem("Show this panel", SC("B"), ui.panelVisible))
+        Later([&ctx] { TogglePanel(ctx); });
+    ImGui::MenuItem("Show song details", SC("I"), &ui.showDetails);
     ImGui::MenuItem("Show page thumbnails", nullptr, &ui.showPageStrip, hasDoc);
     ImGui::Separator();
     if (ImGui::MenuItem("Preferences", SC(",")))
@@ -147,13 +158,18 @@ void DrawAppMenu(AppContext &ctx)
 // Panel
 // =============================================================================
 
-void DrawBackLink(AppContext &ctx, const std::string &text)
+bool MoreButton(const char *id, const char *tooltip)
+{
+    return IconButton(id, Icon::More, tooltip, false, Ui(32.0f));
+}
+
+void DrawBackLink(AppContext &ctx, const std::string &text, Icon icon)
 {
     const ImVec2 window = ImGui::GetWindowPos();
     const float pad = PanelPadding();
     const float h = Ui(28.0f);
     PushText(TextStyle::Secondary);
-    const float textX = Ui(23.0f);
+    const float textX = Ui(icon == Icon::None ? 23.0f : 48.0f);
     const float maxW = ImGui::GetWindowWidth() - pad * 2.0f - textX - Ui(40.0f);
     const std::string fitted = FitText(text, maxW);
     const ImVec2 min(window.x + pad, window.y + Ui(14.0f));
@@ -167,6 +183,8 @@ void DrawBackLink(AppContext &ctx, const std::string &text)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     DrawIcon(dl, Icon::Prev, ImVec2(min.x + Ui(8.0f), min.y + h * 0.5f),
              Ui(16.0f), color);
+    DrawIcon(dl, icon, ImVec2(min.x + Ui(32.0f), min.y + h * 0.5f), Ui(17.0f),
+             color);
     dl->AddText(
         ImVec2(min.x + textX, min.y + (h - ImGui::GetFontSize()) * 0.5f), color,
         fitted.c_str());
@@ -225,23 +243,25 @@ static void DrawFooter(AppContext &ctx, float width)
     ImGui::SetCursorScreenPos(ImVec2(left, ImGui::GetCursorScreenPos().y));
     DrawSaveStatus(ctx, inner);
 
+    // The setlists screen has its buttons where they apply.
+    if (ui.panelView == PanelView::Home)
+        return;
     ImGui::SetCursorPos(
         ImVec2(pad, ImGui::GetWindowHeight() - Ui(20.0f) - buttonH));
 
     // The main action fills the width that the second one leaves.
     const auto twoButtons = [&](const char *main, bool mainOn, const char *second,
-                                bool secondOn) {
+                                Icon secondIcon) {
         const float gap = Ui(10.0f);
         const float secondW =
-            (std::min)(ImGui::CalcTextSize(second).x + Ui(38.0f), inner * 0.5f);
+            (std::min)(ButtonWidth(second, secondIcon), inner * 0.55f);
         ImGui::BeginDisabled(!mainOn);
         const bool first =
             PrimaryButton(main, ImVec2(inner - secondW - gap, buttonH));
         ImGui::EndDisabled();
         ImGui::SameLine(0.0f, gap);
-        ImGui::BeginDisabled(!secondOn);
-        const bool other = SecondaryButton(second, ImVec2(secondW, buttonH));
-        ImGui::EndDisabled();
+        const bool other =
+            SecondaryButton(second, ImVec2(secondW, buttonH), secondIcon);
         return first ? 1 : other ? 2 : 0;
     };
 
@@ -250,21 +270,12 @@ static void DrawFooter(AppContext &ctx, float width)
         if (PrimaryButton("Done", ImVec2(inner, buttonH)))
             Later([&ctx] { CloseAddSongs(ctx); });
     }
-    else if (ui.panelView == PanelView::Home)
-    {
-        const int pressed =
-            twoButtons("New setlist", true, "All songs", ctx.library.IsLoaded());
-        if (pressed == 1)
-            Later([&ctx] { CreateSetlistAndOpen(ctx, ""); });
-        else if (pressed == 2)
-            ui.panelView = PanelView::AllSongs;
-    }
     else if (ui.panelView == PanelView::Setlist)
     {
         const Setlist *setlist = OpenedSetlist(ctx);
         const int pressed =
             twoButtons("Perform", setlist && setlist->GetItemCount() > 0,
-                       "Add songs", true);
+                       "Add songs", Icon::Plus);
         if (pressed == 1)
             Later([&ctx] { EnterPerformMode(ctx); });
         else if (pressed == 2)
@@ -297,7 +308,7 @@ void RenderPanel(AppContext &ctx, const Layout &l)
     ImGui::PopStyleVar();
 
     const float line = ImGui::GetFrameHeightWithSpacing();
-    float footerH = Ui(76.0f);
+    float footerH = Ui(ui.panelView == PanelView::Home ? 12.0f : 76.0f);
     if (UndoMessageVisible(ui))
         footerH += line;
     if (ui.saveFailed || (ui.setlistsDirty && !ui.autoSaveSetlists))
@@ -306,7 +317,7 @@ void RenderPanel(AppContext &ctx, const Layout &l)
     switch (ui.panelView)
     {
     case PanelView::Home:
-        DrawSetlistsHome(ctx, footerH);
+        DrawFolders(ctx, footerH);
         break;
     case PanelView::Setlist:
         DrawSetlistView(ctx, *setlist, index, footerH);
@@ -321,8 +332,9 @@ void RenderPanel(AppContext &ctx, const Layout &l)
 
     const float size = Ui(32.0f);
     ImGui::SetCursorPos(
-        ImVec2(l.panelW - PanelPadding() - size + Ui(6.0f), Ui(12.0f)));
-    if (IconButton("##menu", Icon::More, "Menu", false, size))
+        ImVec2(l.panelW - PanelPadding() - size + Ui(6.0f),
+               Ui(ui.panelView == PanelView::Home ? 19.0f : 12.0f)));
+    if (MoreButton("##menu", "Menu"))
         ImGui::OpenPopup("##appMenu");
     const ImVec2 corner(ImGui::GetItemRectMin().x,
                         ImGui::GetItemRectMax().y + 4.0f);

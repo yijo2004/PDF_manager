@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -14,48 +13,15 @@
 
 namespace
 {
-constexpr size_t kMaxKeyBytes = 8;
-constexpr int kMaxBpm = 400;
-
-/** Cut to at most maxBytes without splitting a character. */
-std::string Utf8Prefix(const std::string &text, size_t maxBytes)
-{
-    size_t end = (std::min)(text.size(), maxBytes);
-    while (end < text.size() && end > 0 &&
-           (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
-        end--;
-    return text.substr(0, end);
-}
-
-/**
- * Turn an edit into saved changes. `apply` stores the text typed so far and
- * runs at the end of the frame.
- */
-void HandleEdit(AppContext &ctx, EditEvent event, const char *label,
-                std::function<void()> apply)
-{
-    if (event == EditEvent::None)
-        return;
-    Later([&ctx, event, label = std::string(label), apply = std::move(apply)] {
-        if (event == EditEvent::Cancelled)
-        {
-            RevertTyping(ctx);
-            return;
-        }
-        NoteTyping(ctx, label);
-        apply();
-        if (event == EditEvent::Finished)
-            CommitTyping(ctx);
-    });
-}
-
 void DrawHeader(AppContext &ctx, const Setlist &setlist, int index)
 {
     AppUiState &ui = ctx.ui;
     const float pad = PanelPadding();
     const float width = ImGui::GetWindowWidth();
-    DrawBackLink(ctx, setlist.GetFolder().empty() ? "Setlists"
-                                                  : setlist.GetFolder());
+    if (setlist.GetFolder().empty())
+        DrawBackLink(ctx, "All setlists", Icon::None);
+    else
+        DrawBackLink(ctx, setlist.GetFolder(), Icon::Folder);
 
     ImGui::SetCursorPos(ImVec2(pad, Ui(38.0f)));
     EditOptions options;
@@ -67,29 +33,14 @@ void DrawHeader(AppContext &ctx, const Setlist &setlist, int index)
     PushText(TextStyle::SetlistName);
     const EditEvent event = EditableText("##setlistName", name, options);
     PopText();
-    // An empty name is never stored; the last letter typed stays.
-    if (event == EditEvent::Finished && name.empty())
-        Later([&ctx] { RevertTyping(ctx); });
-    else if (event == EditEvent::Cancelled || !name.empty())
-        HandleEdit(ctx, event, "Rename setlist", [&ctx, index, name] {
-            ctx.setlists.GetSetlist(static_cast<size_t>(index))->SetName(name);
-        });
+    HandleNameEdit(ctx, event, "Rename setlist", name, [&ctx, index, name] {
+        ctx.setlists.GetSetlist(static_cast<size_t>(index))->SetName(name);
+    });
 
     ImGui::SetCursorPos(ImVec2(pad, Ui(78.0f)));
     PushText(TextStyle::Secondary);
     ImGui::TextDisabled("%s", CountText(setlist.GetItemCount(), "song").c_str());
     PopText();
-}
-
-void SaveDetails(AppContext &ctx, EditEvent event, int setlistIndex,
-                 int itemIndex, const SongDetails &details)
-{
-    HandleEdit(ctx, event, "Edit song details",
-               [&ctx, setlistIndex, itemIndex, details] {
-                   ctx.setlists.SetItemDetails(
-                       static_cast<size_t>(setlistIndex),
-                       static_cast<size_t>(itemIndex), details);
-               });
 }
 
 void SongMenu(AppContext &ctx, const ListRowState &row, int setlistIndex,
@@ -123,44 +74,14 @@ void SongMenu(AppContext &ctx, const ListRowState &row, int setlistIndex,
     ImGui::EndPopup();
 }
 
-/** Notes under the current song. */
-void DrawNotes(AppContext &ctx, const SetlistItem &item, int setlistIndex,
-               int itemIndex, const SongColumns &columns)
-{
-    const float width = ImGui::GetWindowWidth();
-    const ImVec2 min = ImGui::GetCursorScreenPos();
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    // The height is only known after the text has been laid out.
-    dl->ChannelsSplit(2);
-    dl->ChannelsSetCurrent(1);
-
-    PushText(TextStyle::Secondary);
-    ImGui::SetCursorScreenPos(ImVec2(min.x + columns.name, min.y + Ui(13.0f)));
-    EditOptions options;
-    options.width = width - columns.name - PanelPadding();
-    options.hint = "Add notes";
-    options.multiline = true;
-    std::string notes = item.notes;
-    const EditEvent event = EditableText("##notes", notes, options);
-    const float bottom = ImGui::GetItemRectMax().y + Ui(14.0f);
-    PopText();
-
-    dl->ChannelsSetCurrent(0);
-    dl->AddRectFilled(min, ImVec2(min.x + width, bottom),
-                      ImGui::GetColorU32(Theme::NotesBg));
-    dl->ChannelsMerge();
-    ImGui::SetCursorScreenPos(ImVec2(min.x, bottom));
-
-    SaveDetails(ctx, event, setlistIndex, itemIndex, {item.key, item.bpm, notes});
-}
-
 void DrawSong(AppContext &ctx, const Setlist &setlist, int setlistIndex,
               int itemIndex)
 {
     AppUiState &ui = ctx.ui;
     const SetlistItem &item = setlist.GetItems()[static_cast<size_t>(itemIndex)];
     const float width = ImGui::GetWindowWidth();
-    const SongColumns columns = SetlistColumns(width, Ui(58.0f));
+    const SongColumns columns =
+        SetlistColumns(width, Ui(58.0f), !item.notes.empty());
     const bool current = !ui.previewing &&
                          ctx.setlists.GetActiveSetlistIndex() == setlistIndex &&
                          ctx.setlists.GetActiveItemIndex() == itemIndex;
@@ -201,8 +122,7 @@ void DrawSong(AppContext &ctx, const Setlist &setlist, int setlistIndex,
     EditOptions options;
     options.color = current ? Theme::OnCurrent : missing ? Theme::TextDim
                                                          : Theme::Text;
-    options.hoverColor = ImVec4(0.09f, 0.13f, 0.15f, 0.14f);
-    options.enabled = current;
+    options.enabled = false;
 
     // Name
     float nameW = columns.nameW;
@@ -226,52 +146,32 @@ void DrawSong(AppContext &ctx, const Setlist &setlist, int setlistIndex,
         TooltipIfHovered(title.c_str());
     ImGui::SetCursorScreenPos(ImVec2(row.min.x + columns.name, textY));
     const EditEvent nameEvent = EditableText("##name", name, options);
-    if (current)
-        DragSource(kDragSetlistSong, itemIndex, title);
     PopText();
-    if (nameEvent == EditEvent::Finished && name.empty())
-        Later([&ctx] { RevertTyping(ctx); });
-    else if (nameEvent == EditEvent::Cancelled || !name.empty())
-        HandleEdit(ctx, nameEvent, "Rename song",
+    HandleNameEdit(ctx, nameEvent, "Rename song", name,
                    [&ctx, setlistIndex, itemIndex, name] {
                        ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex))
                            ->GetItemsMut()[static_cast<size_t>(itemIndex)]
                            .name = name;
                    });
-    options.begin = false;
 
     if (!missing)
     {
-        // Key
-        options.width = columns.keyW;
-        options.hint = row.hovered ? "Key" : "";
-        std::string key = item.key;
-        PushText(key.empty() ? TextStyle::Body : TextStyle::Strong);
-        ImGui::SetCursorScreenPos(ImVec2(row.min.x + columns.key, textY));
-        const EditEvent keyEvent = EditableText("##key", key, options);
+        if (!item.notes.empty())
+            DrawIcon(ImGui::GetWindowDrawList(), Icon::Note,
+                     ImVec2(row.min.x + columns.note,
+                            row.min.y + row.height * 0.5f),
+                     Ui(15.0f), ImGui::GetColorU32(dim));
+        PushText(TextStyle::Strong);
+        RowText(row, columns.key, columns.keyW, item.key.c_str(), options.color);
         PopText();
-        SaveDetails(ctx, keyEvent, setlistIndex, itemIndex,
-                    {Utf8Prefix(key, kMaxKeyBytes), item.bpm, item.notes});
-
-        // Tempo
-        options.width = columns.tempoW;
-        options.hint = row.hovered ? "BPM" : "";
-        options.alignRight = true;
-        options.flags = ImGuiInputTextFlags_CharsDecimal;
-        options.color = dim;
-        std::string tempo = item.bpm > 0 ? std::to_string(item.bpm) : "";
-        ImGui::SetCursorScreenPos(ImVec2(row.min.x + columns.tempo, textY));
-        const EditEvent tempoEvent = EditableText("##tempo", tempo, options);
-        SaveDetails(ctx, tempoEvent, setlistIndex, itemIndex,
-                    {item.key, std::clamp(std::atoi(tempo.c_str()), 0, kMaxBpm),
-                     item.notes});
+        if (item.bpm > 0)
+            RowText(row, columns.tempo, columns.tempoW,
+                    std::to_string(item.bpm).c_str(), dim, true);
     }
 
     SongMenu(ctx, row, setlistIndex, itemIndex,
              static_cast<int>(setlist.GetItemCount()), item.id);
     ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
-    if (current && ui.showSongNotes)
-        DrawNotes(ctx, item, setlistIndex, itemIndex, columns);
     ImGui::PopID();
 }
 

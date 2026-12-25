@@ -47,14 +47,17 @@ void CloseDocument(AppContext &ctx);
 Setlist *OpenedSetlist(AppContext &ctx, int *index = nullptr);
 /** Show a setlist and its current song: the last one used, else the first. */
 void OpenSetlist(AppContext &ctx, int index);
-/** Show the list of setlists. */
+/** Show the setlists, in the folder of the one that was open. */
 void ShowHome(AppContext &ctx);
 int CreateSetlistAndOpen(AppContext &ctx, const std::string &folder);
 void DuplicateSetlist(AppContext &ctx, int index);
 void DeleteSetlist(AppContext &ctx, int index);
 /** Create a folder, optionally move a setlist into it, and start naming it. */
 void CreateFolderAndRename(AppContext &ctx, int setlistToMove = -1);
+void DeleteFolder(AppContext &ctx, const std::string &name);
 void RemoveSong(AppContext &ctx, int setlistIndex, int itemIndex);
+/** Show or hide the left panel. Hiding it also closes Add songs. */
+void TogglePanel(AppContext &ctx);
 /** Go back to where the app was closed. */
 void RestoreSession(AppContext &ctx);
 

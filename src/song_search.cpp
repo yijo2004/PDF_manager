@@ -140,3 +140,19 @@ std::vector<size_t> SearchNames(const std::vector<std::string> &names,
         result.push_back(match.second);
     return result;
 }
+
+std::vector<size_t> SearchNames(const std::vector<std::string> &names,
+                                const std::vector<std::string> &contents,
+                                const std::string &query)
+{
+    std::vector<size_t> result = SearchNames(names, query);
+    std::vector<bool> listed(names.size(), false);
+    for (size_t index : result)
+        listed[index] = true;
+    for (size_t index : SearchNames(contents, query))
+    {
+        if (index < listed.size() && !listed[index])
+            result.push_back(index);
+    }
+    return result;
+}

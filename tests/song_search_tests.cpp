@@ -62,3 +62,22 @@ TEST(other_text_is_not_changed)
           std::string("\xE1\x86\xAB"), std::string()})
         CHECK_EQ(ComposeHangul(text), text);
 }
+
+TEST(names_are_found_before_contents)
+{
+    const std::vector<std::string> names = {"Sunday", "Grace night", "Easter",
+                                            "Youth"};
+    const std::vector<std::string> contents = {"Amazing Grace\nIt Is Well",
+                                               "Amazing Grace", "Holy Holy Holy",
+                                               "Grace Alone"};
+    const auto order = [&](const std::string &query) {
+        std::string found;
+        for (size_t index : SearchNames(names, contents, query))
+            found += std::to_string(index);
+        return found;
+    };
+    CHECK_EQ(order("grace"), "130");
+    CHECK_EQ(order("holy"), "2");
+    CHECK_EQ(order("nothing"), "");
+    CHECK_EQ(order(""), "0123");
+}

@@ -190,8 +190,8 @@ bool LoadUiSettings(AppUiState &uiState)
 
         if (key == "sidebarVisible")
             uiState.panelVisible = value == "1";
-        else if (key == "songNotes")
-            uiState.showSongNotes = value == "1";
+        else if (key == "songDetails")
+            uiState.showDetails = value == "1";
         else if (key == "pageStrip")
             uiState.showPageStrip = value == "1";
         else if (key == "perfTwoPages")
@@ -255,7 +255,7 @@ bool SaveUiSettings(const AppUiState &uiState)
 
     out << "PDF_MANAGER_UI_V1\n";
     out << "sidebarVisible=" << (uiState.panelVisible ? 1 : 0) << "\n";
-    out << "songNotes=" << (uiState.showSongNotes ? 1 : 0) << "\n";
+    out << "songDetails=" << (uiState.showDetails ? 1 : 0) << "\n";
     out << "pageStrip=" << (uiState.showPageStrip ? 1 : 0) << "\n";
     out << "perfTwoPages=" << (uiState.perfTwoPages ? 1 : 0) << "\n";
     out << "perfShowNextUp=" << (uiState.perfShowNextUp ? 1 : 0) << "\n";

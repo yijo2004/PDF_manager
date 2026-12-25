@@ -9,16 +9,19 @@ Dear ImGui, PDFium, GLFW, and OpenGL 3.
 2. Make a setlist with **New setlist**, then add songs from the list beside it:
    click a song to look at it, press **Add** or double-click to put it at the
    end, or drag it to where you want it.
-3. Click a song to open it. Click its name, key, tempo or notes to edit them.
-   Key, tempo and notes are remembered for the next time you add that chart.
-4. Press **Perform** (F5) to fill the screen with the chart.
+3. Group setlists with **New folder**, and drag a setlist onto a folder to move
+   it. Search looks through the names of setlists and the songs in them.
+4. Click a song to open it. Its name, key, tempo and notes are in **Song
+   details** on the right; Tab moves to the next field. Key, tempo and notes are
+   remembered for the next time you add that chart.
+5. Press **Perform** (F5) to fill the screen with the chart.
 
 | Key | Action |
 | --- | --- |
 | Left / Right, Page Up / Page Down | Turn the page, through the whole setlist |
 | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
 | Delete | Remove the song you last clicked from the setlist |
-| Ctrl+B, Ctrl+I | Show or hide the panel, the notes |
+| Ctrl+B, Ctrl+I | Show or hide the left panel, the song details |
 | Ctrl+S, Ctrl+O, Ctrl+, | Save, choose charts folder, Preferences |
 | F5 | Start or leave Perform |
 

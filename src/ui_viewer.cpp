@@ -106,13 +106,6 @@ void DrawEmptyCanvas(AppContext &ctx, ImVec2 pos, ImVec2 size)
     {
         hint = "Click one to see its chart here.";
     }
-    else if (ctx.ui.panelView == PanelView::Home)
-    {
-        title = ctx.setlists.GetSetlistCount() > 0 ? "Choose a setlist"
-                                                   : "Make your first setlist";
-        hint = "Or open All songs to look through " +
-               ctx.library.GetFolderName() + ".";
-    }
     PushText(TextStyle::PanelTitle);
     DrawCenteredText(dl, c, FitText(title, size.x).c_str(),
                      ImGui::GetColorU32(Theme::Text));
@@ -130,8 +123,7 @@ void DrawPageNumber(PdfViewer &viewer, float width)
     static char buffer[8] = "";
     if (!editing)
     {
-        const std::string text = "Page " +
-                                 std::to_string(viewer.GetCurrentPage() + 1) +
+        const std::string text = std::to_string(viewer.GetCurrentPage() + 1) +
                                  " of " + std::to_string(viewer.GetPageCount());
         const float x = ImGui::GetCursorPosX();
         const float textW = ImGui::CalcTextSize(text.c_str()).x + 12.0f;
@@ -186,63 +178,206 @@ void DrawZoomMenu(AppContext &ctx)
         ui.fitMode = FitMode::Width;
 }
 
-/** Page and zoom controls in the bottom right corner. */
-void DrawPageControl(AppContext &ctx, float right, float centerY)
+/** A failed save must stay visible even without the panel. */
+void DrawStatusWithoutPanel(AppContext &ctx, const Layout &l)
 {
-    PdfViewer &viewer = ctx.viewer;
-    PushText(TextStyle::Secondary);
-    const float h = ImGui::GetFrameHeight();
-    const float gap = Ui(4.0f);
+    if (ctx.ui.panelVisible)
+        return;
+    ImGui::SetCursorPos(ImVec2(Ui(12.0f), l.CanvasH() - Ui(12.0f) -
+                                              ImGui::GetFrameHeight()));
+    DrawSaveStatus(ctx, (std::min)(l.CanvasW() * 0.45f, Ui(330.0f)));
+}
+} // namespace
 
-    std::string zoom =
-        ctx.ui.fitMode == FitMode::Page ? "Fit page" : "Fit width";
+void RenderToolbar(AppContext &ctx, const Layout &l)
+{
+    AppUiState &ui = ctx.ui;
+    PdfViewer &viewer = ctx.viewer;
+    const float w = l.stripW + l.CanvasW();
+    if (l.barH <= 0.0f || w < 40.0f)
+        return;
+
+    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.origin.y));
+    ImGui::SetNextWindowSize(ImVec2(w, l.barH));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Toolbar);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##Toolbar", nullptr, kPaneFlags);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    const float size = Ui(34.0f);
+    const float pad = Ui(16.0f);
+    const float gap = Ui(18.0f);
+    const float iconY = (l.barH - size) * 0.5f;
+    const float textY = (l.barH - ImGui::GetFrameHeight()) * 0.5f;
+    float left = pad;
+    ImGui::SetCursorPos(ImVec2(left, iconY));
+    if (IconButton("##panel", Icon::Panel,
+                   ui.panelVisible ? "Hide setlist (" SC("B") ")"
+                                   : "Show setlist (" SC("B") ")",
+                   ui.panelVisible, size))
+        Later([&ctx] { TogglePanel(ctx); });
+    left += size + Ui(12.0f);
+
+    if (!viewer.IsLoaded())
+    {
+        ImGui::End();
+        return;
+    }
+
+    std::string zoom = ui.fitMode == FitMode::Page ? "Fit page" : "Fit width";
     if (std::fabs(viewer.GetZoom() - 1.0f) > 0.005f)
         zoom = std::to_string(static_cast<int>(
                    std::lround(viewer.GetZoom() * 100.0f))) +
                "%";
-    const float zoomW = ImGui::CalcTextSize(zoom.c_str()).x + 12.0f;
-    const float pageW = ImGui::CalcTextSize("Page 000 of 000").x;
+    // Wide enough for every label, so that nothing moves while zooming.
+    const float zoomW = ImGui::CalcTextSize("Fit width").x + Ui(36.0f);
+    const float pageW = ImGui::CalcTextSize("000 of 000").x + 12.0f;
+    const bool hasDetails = ui.panelView == PanelView::Setlist &&
+                            !ui.addSongsOpen && ctx.setlists.IsActive();
 
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, 0));
-    ImGui::SetCursorScreenPos(
-        ImVec2(right - zoomW + 6.0f - Ui(14.0f) - h * 2.0f - pageW - gap * 3.0f,
-               centerY - h * 0.5f));
-    ImGui::BeginDisabled(!CanGoPrevious(ctx));
-    if (IconButton("##prev", Icon::Prev, "Previous page", false, h))
-        GoPrevious(ctx);
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    DrawPageNumber(viewer, pageW);
-    ImGui::BeginDisabled(!CanGoNext(ctx));
-    if (IconButton("##next", Icon::Next, "Next page", false, h))
-        GoNext(ctx);
-    ImGui::EndDisabled();
-    ImGui::SameLine(0.0f, Ui(14.0f));
-    if (TextButton((zoom + "###zoom").c_str()))
-        ImGui::OpenPopup("##zoomMenu");
-    const ImVec2 corner(ImGui::GetItemRectMax().x,
-                        ImGui::GetItemRectMin().y - 4.0f);
-    ImGui::PopStyleVar();
-    PopText();
+    // In a narrow window the least needed controls go first; the menu, keys and
+    // zoom menu still have them.
+    bool steps = true, thumbs = true, zoomLabel = true;
+    const auto needed = [&] {
+        float total = size * 2.0f + pageW + pad;
+        if (zoomLabel)
+            total += gap + zoomW + (steps ? size * 2.0f : 0.0f);
+        if (thumbs || hasDetails)
+            total += gap + (thumbs ? size : 0.0f) + (hasDetails ? size : 0.0f);
+        return total;
+    };
+    const float room = w - left;
+    if (needed() > room)
+        steps = false;
+    if (needed() > room)
+        thumbs = false;
+    if (needed() > room)
+        zoomLabel = false;
 
-    ImGui::SetNextWindowPos(corner, ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    if (ImGui::BeginPopup("##zoomMenu"))
+    float x = w - needed();
+    const SetlistItem *item =
+        ui.previewing ? nullptr : ctx.setlists.GetActiveItem();
+    const std::string title =
+        DisplayName(item ? item->name : viewer.GetFilename());
+    const float titleW = x - gap - left;
+    if (titleW > Ui(60.0f))
     {
-        DrawZoomMenu(ctx);
-        ImGui::EndPopup();
+        PushText(TextStyle::Strong);
+        const ImVec2 at(ImGui::GetWindowPos().x + left,
+                        ImGui::GetWindowPos().y +
+                            (l.barH - ImGui::GetTextLineHeight()) * 0.5f);
+        const bool cut = TextClipped(ImGui::GetWindowDrawList(), at, titleW,
+                                     ImGui::GetColorU32(Theme::Text),
+                                     title.c_str());
+        PopText();
+        ImGui::SetCursorPos(ImVec2(left, textY));
+        ImGui::Dummy(ImVec2(titleW, ImGui::GetFrameHeight()));
+        if (cut)
+            TooltipIfHovered(title.c_str());
     }
+
+    // Page
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    ImGui::SetCursorPos(ImVec2(x, iconY));
+    ImGui::BeginDisabled(!CanGoPrevious(ctx));
+    if (IconButton("##prev", Icon::Prev, "Previous page", false, size))
+        Later([&ctx] { GoPrevious(ctx); });
+    ImGui::EndDisabled();
+    x += size;
+    ImGui::SetCursorPos(ImVec2(x, textY));
+    DrawPageNumber(viewer, pageW);
+    x += pageW;
+    ImGui::SetCursorPos(ImVec2(x, iconY));
+    ImGui::BeginDisabled(!CanGoNext(ctx));
+    if (IconButton("##next", Icon::Next, "Next page", false, size))
+        Later([&ctx] { GoNext(ctx); });
+    ImGui::EndDisabled();
+    x += size;
+
+    // Zoom
+    if (zoomLabel)
+    {
+        x += gap;
+        if (steps)
+        {
+            ImGui::SetCursorPos(ImVec2(x, iconY));
+            if (IconButton("##zoomOut", Icon::Minus, "Zoom out (" SC("-") ")",
+                           false, size))
+                viewer.ZoomOut();
+            x += size;
+        }
+        ImGui::SetCursorPos(ImVec2(x, textY));
+        const float h = ImGui::GetFrameHeight();
+        if (ImGui::Button("##zoom", ImVec2(zoomW, h)))
+            ImGui::OpenPopup("##zoomMenu");
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const float textW = ImGui::CalcTextSize(zoom.c_str()).x;
+        const float textX = min.x + (zoomW - textW - Ui(20.0f)) * 0.5f;
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->AddText(ImVec2(textX, min.y + ImGui::GetStyle().FramePadding.y),
+                    ImGui::GetColorU32(Theme::Text), zoom.c_str());
+        DrawIcon(dl, Icon::Down,
+                 ImVec2(textX + textW + Ui(13.0f), min.y + h * 0.5f), Ui(12.0f),
+                 ImGui::GetColorU32(Theme::TextDim));
+        ImGui::SetNextWindowPos(ImVec2(min.x, l.origin.y + l.barH - 2.0f));
+        if (ImGui::BeginPopup("##zoomMenu"))
+        {
+            // The spacing between menu items, not the toolbar's
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f, 8.0f));
+            DrawZoomMenu(ctx);
+            ImGui::PopStyleVar();
+            ImGui::EndPopup();
+        }
+        x += zoomW;
+        if (steps)
+        {
+            ImGui::SetCursorPos(ImVec2(x, iconY));
+            if (IconButton("##zoomIn", Icon::Plus, "Zoom in (" SC("+") ")", false,
+                           size))
+                viewer.ZoomIn();
+            x += size;
+        }
+    }
+
+    // What is shown around the page
+    x += gap;
+    const auto toggle = [&](const char *id, Icon icon, const char *tooltip,
+                            bool &on) {
+        ImGui::SetCursorPos(ImVec2(x, iconY));
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        if (on)
+            ImGui::GetWindowDrawList()->AddRectFilled(
+                min, ImVec2(min.x + size, min.y + size),
+                ImGui::GetColorU32(Theme::Hover), 4.0f);
+        if (IconButton(id, icon, tooltip, on, size))
+            on = !on;
+        x += size;
+    };
+    if (thumbs)
+        toggle("##thumbs", Icon::Thumbnails, "Page thumbnails", ui.showPageStrip);
+    if (hasDetails)
+    {
+        ImGui::BeginDisabled(!l.detailsFit);
+        toggle("##details", Icon::Details,
+               l.detailsFit ? "Song details (" SC("I") ")"
+                            : "Make the window wider to see song details",
+               ui.showDetails);
+        ImGui::EndDisabled();
+    }
+    ImGui::PopStyleVar();
+    ImGui::End();
 }
-} // namespace
 
 void RenderCanvas(AppContext &ctx, const Layout &l)
 {
     AppUiState &ui = ctx.ui;
     const float w = l.CanvasW();
-    const float h = l.size.y;
+    const float h = l.CanvasH();
     if (w < 40.0f || h < 40.0f)
         return;
 
-    const ImVec2 pos(l.CanvasX(), l.origin.y);
+    const ImVec2 pos(l.CanvasX(), l.CanvasY());
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(ImVec2(w, h));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Canvas);
@@ -251,43 +386,18 @@ void RenderCanvas(AppContext &ctx, const Layout &l)
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    if (ctx.viewer.IsLoaded())
-    {
-        const float controlH = Ui(52.0f);
-        if (ctx.viewer.GetTexture())
-            DrawPageSurface(ctx.viewer, ui.fitMode, ImVec2(w, h - controlH),
-                            Ui(20.0f));
-        else
-            DrawCenteredText(ImGui::GetWindowDrawList(),
-                             ImVec2(pos.x + w * 0.5f, pos.y + h * 0.5f),
-                             "This page can't be displayed.",
-                             ImGui::GetColorU32(Theme::TextDim));
-        DrawPageControl(ctx, pos.x + w - PanelPadding(),
-                        pos.y + h - controlH * 0.5f);
-    }
-    else
-    {
+    if (ui.panelView == PanelView::Home && !l.firstRun)
+        DrawSetlists(ctx);
+    else if (!ctx.viewer.IsLoaded())
         DrawEmptyCanvas(ctx, pos, ImVec2(w, h));
-    }
-
-    if (!ui.panelVisible)
-    {
-        // Drawn in its own layer so that a zoomed page can't cover it.
-        ImGui::SetCursorPos(ImVec2(Ui(12.0f), Ui(12.0f)));
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::Canvas);
-        const float size = Ui(34.0f);
-        ImGui::BeginChild("##panelButton", ImVec2(size, size));
-        if (IconButton("##showPanel", Icon::Panel, "Show setlists (" SC("B") ")",
-                       false, size))
-            ui.panelVisible = true;
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-
-        // A failed save must stay visible even without the panel.
-        ImGui::SetCursorPos(
-            ImVec2(Ui(12.0f), h - Ui(26.0f) - ImGui::GetFrameHeight() * 0.5f));
-        DrawSaveStatus(ctx, (std::min)(w * 0.45f, Ui(330.0f)));
-    }
+    else if (ctx.viewer.GetTexture())
+        DrawPageSurface(ctx.viewer, ui.fitMode, ImVec2(w, h), Ui(20.0f));
+    else
+        DrawCenteredText(ImGui::GetWindowDrawList(),
+                         ImVec2(pos.x + w * 0.5f, pos.y + h * 0.5f),
+                         "This page can't be displayed.",
+                         ImGui::GetColorU32(Theme::TextDim));
+    DrawStatusWithoutPanel(ctx, l);
     ImGui::End();
 }
 
@@ -297,8 +407,8 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
     if (l.stripW <= 0.0f || !viewer.IsLoaded() || l.size.y < 80.0f)
         return;
 
-    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.origin.y));
-    ImGui::SetNextWindowSize(ImVec2(l.stripW, l.size.y));
+    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.CanvasY()));
+    ImGui::SetNextWindowSize(ImVec2(l.stripW, l.CanvasH()));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::AddPanel);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::Begin("##PageStrip", nullptr,
