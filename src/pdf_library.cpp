@@ -1,5 +1,7 @@
 #include "pdf_library.h"
 
+#include "path_utils.h"
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -25,7 +27,7 @@ namespace
     // Extract filename from path
     std::string GetFilename(const fs::path &path)
     {
-        return path.filename().string();
+        return PathToUtf8(path.filename());
     }
 
     bool CaseInsensitiveFilenameLess(const PdfEntry &left,
@@ -57,7 +59,7 @@ namespace
 bool PdfLibrary::LoadFolder(const std::string &folderPath)
 {
     // Validate the folder exists
-    fs::path path(folderPath);
+    const fs::path path = PathFromUtf8(folderPath);
     std::error_code pathError;
     if (!fs::exists(path, pathError) || pathError ||
         !fs::is_directory(path, pathError) || pathError)
@@ -67,7 +69,7 @@ bool PdfLibrary::LoadFolder(const std::string &folderPath)
 
     Clear();
     m_folderPath = folderPath;
-    m_folderName = path.filename().string();
+    m_folderName = PathToUtf8(path.filename());
 
     // Handle root drives on Windows (e.g., "C:\")
     if (m_folderName.empty())
@@ -97,7 +99,7 @@ void PdfLibrary::Refresh()
 
 void PdfLibrary::ScanFolder()
 {
-    fs::path folderPath(m_folderPath);
+    const fs::path folderPath = PathFromUtf8(m_folderPath);
 
     try
     {
@@ -108,7 +110,7 @@ void PdfLibrary::ScanFolder()
                 std::string filename = GetFilename(entry.path());
                 if (EndsWithPdf(filename))
                 {
-                    std::string fullPath = entry.path().string();
+                    std::string fullPath = PathToUtf8(entry.path());
                     m_files.emplace_back(filename, fullPath);
                 }
             }

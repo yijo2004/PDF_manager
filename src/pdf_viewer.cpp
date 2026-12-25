@@ -1,5 +1,7 @@
 #include "pdf_viewer.h"
 
+#include "path_utils.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +17,7 @@ PdfViewer::~PdfViewer() { Close(); }
 bool PdfViewer::Load(const std::string &filepath)
 {
     // Read file into memory to avoid path encoding issues on Windows
-    std::filesystem::path path(filepath);
+    const std::filesystem::path path = PathFromUtf8(filepath);
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open())
     {
@@ -59,9 +61,32 @@ bool PdfViewer::Load(const std::string &filepath)
         return false;
     }
 
+    // Render the first page before closing the current document, so a file that
+    // can't be displayed leaves the viewer as it was.
+    FPDF_PAGE page = FPDF_LoadPage(document, 0);
+    GLuint texture = 0;
+    int textureWidth = 0;
+    int textureHeight = 0;
+    if (!page ||
+        !RenderPageToGLTexture(page, BASE_RENDER_SCALE, 4096, true, texture,
+                               textureWidth, textureHeight))
+    {
+        printf("[PdfViewer] Failed to render the first page\n");
+        if (page)
+            FPDF_ClosePage(page);
+        FPDF_CloseDocument(document);
+        return false;
+    }
+
     Close();
     m_pdfData = std::move(pdfData);
     m_document = document;
+    m_page = page;
+    m_texture = texture;
+    m_textureWidth = textureWidth;
+    m_textureHeight = textureHeight;
+    m_pageNativeWidth = FPDF_GetPageWidth(page);
+    m_pageNativeHeight = FPDF_GetPageHeight(page);
     m_pageCount = pageCount;
     m_currentPage = 0;
     m_zoomLevel = 1.0f;
@@ -72,14 +97,6 @@ bool PdfViewer::Load(const std::string &filepath)
                      ? filepath.substr(lastSlash + 1)
                      : filepath;
     m_filepath = filepath;
-
-    // Render the first page
-    if (!RenderPageToTexture())
-    {
-        Close();
-        return false;
-    }
-    m_needsRender = false;
 
     return true;
 }
@@ -98,6 +115,7 @@ void PdfViewer::Close()
     }
 
     CleanupTexture();
+    CleanupThumbnails();
 
     m_pdfData.clear();
     m_currentPage = 0;
@@ -204,11 +222,25 @@ bool PdfViewer::RenderPageToTexture()
     m_pageNativeHeight = pageHeight;
 
     // Render at fixed high-quality scale (independent of display zoom)
-    const int MAX_TEXTURE_SIZE = 4096;
+    return RenderPageToGLTexture(m_page, BASE_RENDER_SCALE, 4096, true,
+                                 m_texture, m_textureWidth, m_textureHeight);
+}
+
+bool PdfViewer::RenderPageToGLTexture(FPDF_PAGE page, double scale,
+                                      int maxTextureSize, bool crispMagnify,
+                                      GLuint &texture, int &outWidth,
+                                      int &outHeight)
+{
+    const double pageWidth = FPDF_GetPageWidth(page);
+    const double pageHeight = FPDF_GetPageHeight(page);
+    if (!std::isfinite(pageWidth) || !std::isfinite(pageHeight) ||
+        pageWidth <= 0.0 || pageHeight <= 0.0)
+        return false;
+
     const double renderScale =
-        (std::min)(BASE_RENDER_SCALE,
-                   (std::min)(static_cast<double>(MAX_TEXTURE_SIZE) / pageWidth,
-                              static_cast<double>(MAX_TEXTURE_SIZE) /
+        (std::min)(scale,
+                   (std::min)(static_cast<double>(maxTextureSize) / pageWidth,
+                              static_cast<double>(maxTextureSize) /
                                   pageHeight));
     const int renderWidth = (std::max)(
         1, static_cast<int>(std::lround(pageWidth * renderScale)));
@@ -221,50 +253,98 @@ bool PdfViewer::RenderPageToTexture()
         static_cast<size_t>(stride) * static_cast<size_t>(renderHeight),
         0xFF);
 
-    // Create PDFium bitmap pointing to our buffer
     FPDF_BITMAP bitmap = FPDFBitmap_CreateEx(
         renderWidth, renderHeight, FPDFBitmap_BGRA, buffer.data(), stride);
     if (!bitmap)
     {
         printf("[PdfViewer] Failed to allocate page bitmap\n");
-        CleanupTexture();
         return false;
     }
 
-    // Fill background white
     FPDFBitmap_FillRect(bitmap, 0, 0, renderWidth, renderHeight, 0xFFFFFFFF);
 
-    // Render the page. LCD text rendering improves perceived sharpness on screen.
-    FPDF_RenderPageBitmap(bitmap, m_page, 0, 0, renderWidth, renderHeight, 0,
+    // LCD text rendering improves perceived sharpness on screen.
+    FPDF_RenderPageBitmap(bitmap, page, 0, 0, renderWidth, renderHeight, 0,
                           FPDF_ANNOT | FPDF_LCD_TEXT);
+    FPDFBitmap_Destroy(bitmap);
 
     // Convert BGRA to RGBA for OpenGL
     for (int i = 0; i < renderWidth * renderHeight; i++)
-    {
-        unsigned char temp = buffer[i * 4]; // B
-        buffer[i * 4] = buffer[i * 4 + 2];  // R -> B position
-        buffer[i * 4 + 2] = temp;           // B -> R position
-    }
+        std::swap(buffer[i * 4], buffer[i * 4 + 2]);
 
-    // Create or update OpenGL texture
-    if (m_texture == 0)
-    {
-        glGenTextures(1, &m_texture);
-    }
+    if (texture == 0)
+        glGenTextures(1, &texture);
 
-    glBindTexture(GL_TEXTURE_2D, m_texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    // Use nearest-neighbor when magnifying to keep text edges crisper.
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                    crispMagnify ? GL_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, renderWidth, renderHeight, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, buffer.data());
 
-    m_textureWidth = renderWidth;
-    m_textureHeight = renderHeight;
-
-    // Cleanup PDFium bitmap
-    FPDFBitmap_Destroy(bitmap);
+    outWidth = renderWidth;
+    outHeight = renderHeight;
     return true;
+}
+
+void PdfViewer::CleanupThumbnails()
+{
+    for (Thumbnail &thumb : m_thumbnails)
+    {
+        if (thumb.texture)
+            glDeleteTextures(1, &thumb.texture);
+    }
+    m_thumbnails.clear();
+}
+
+const PdfViewer::Thumbnail &PdfViewer::GetThumbnail(int page) const
+{
+    static const Thumbnail empty;
+    if (page < 0 || page >= static_cast<int>(m_thumbnails.size()))
+        return empty;
+    return m_thumbnails[static_cast<size_t>(page)];
+}
+
+void PdfViewer::UpdateThumbnails(int budget)
+{
+    if (!m_document || m_pageCount <= 0)
+        return;
+
+    if (static_cast<int>(m_thumbnails.size()) != m_pageCount)
+        m_thumbnails.assign(static_cast<size_t>(m_pageCount), Thumbnail{});
+
+    static constexpr double THUMB_WIDTH_PX = 220.0;
+    for (int d = 0; d < m_pageCount && budget > 0; d++)
+    {
+        for (int sign = 0; sign < 2 && budget > 0; sign++)
+        {
+            if (d == 0 && sign == 1)
+                continue;
+            const int page = m_currentPage + (sign == 0 ? d : -d);
+            if (page < 0 || page >= m_pageCount)
+                continue;
+
+            Thumbnail &thumb = m_thumbnails[static_cast<size_t>(page)];
+            if (thumb.texture != 0 || thumb.failed)
+                continue;
+
+            budget--;
+            FPDF_PAGE fpdfPage = FPDF_LoadPage(m_document, page);
+            if (!fpdfPage)
+            {
+                thumb.failed = true;
+                continue;
+            }
+            const double nativeWidth = FPDF_GetPageWidth(fpdfPage);
+            const double scale =
+                nativeWidth > 0.0 ? THUMB_WIDTH_PX / nativeWidth : 1.0;
+            thumb.failed =
+                !RenderPageToGLTexture(fpdfPage, scale, 1024, false,
+                                       thumb.texture, thumb.width,
+                                       thumb.height);
+            FPDF_ClosePage(fpdfPage);
+        }
+    }
 }

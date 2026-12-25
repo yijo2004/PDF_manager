@@ -1,10 +1,10 @@
 #pragma once
 
+#include <istream>
 #include <string>
 #include <vector>
 
-#include "pdf_library.h"
-#include "pdf_viewer.h"
+#include "document_viewer.h"
 
 /**
  * @brief Represents a single PDF file entry within a setlist.
@@ -14,6 +14,8 @@ struct SetlistItem
     std::string name;
     std::string fullPath;
     std::string notes;
+    std::string key;
+    int bpm = 0;
 };
 
 /**
@@ -28,16 +30,13 @@ public:
     const std::string &GetName() const { return m_name; }
     void SetName(const std::string &name) { m_name = name; }
 
+    /** Name of the folder this setlist is in, or empty for none. */
+    const std::string &GetFolder() const { return m_folder; }
+    void SetFolder(const std::string &folder) { m_folder = folder; }
+
     const std::vector<SetlistItem> &GetItems() const { return m_items; }
     std::vector<SetlistItem> &GetItemsMut() { return m_items; }
     size_t GetItemCount() const { return m_items.size(); }
-
-    /**
-     * @brief Get the notes for an item by index.
-     * @param index Zero-based index of the item.
-     * @return The notes string, or empty string if index is out of range.
-     */
-    const std::string &GetItemNotes(size_t index) const;
 
     /**
      * @brief Set the notes for an item by index.
@@ -47,19 +46,18 @@ public:
     void SetItemNotes(size_t index, const std::string &notes);
 
     /**
-     * @brief Add a PDF file to the end of the setlist from a library entry.
-     * @param entry The PdfEntry to add.
-     * @return true if added successfully, false if the path was empty.
-     */
-    bool AddItem(const PdfEntry &entry);
-
-    /**
      * @brief Add a PDF file to the end of the setlist by name and path.
      * @param name Display name for the item.
      * @param fullPath Absolute path to the PDF file.
      * @return true if added successfully, false if the path was empty.
      */
     bool AddItem(const std::string &name, const std::string &fullPath);
+
+    /**
+     * @brief Insert an item at a position (clamped to the end).
+     */
+    bool InsertItem(size_t index, const std::string &name,
+                    const std::string &fullPath);
 
     /**
      * @brief Remove an item from the setlist by index.
@@ -83,7 +81,15 @@ public:
 
 private:
     std::string m_name;
+    std::string m_folder;
     std::vector<SetlistItem> m_items;
+};
+
+/** A named, collapsible group of setlists (one level, no nesting). */
+struct SetlistFolder
+{
+    std::string name;
+    bool expanded = true;
 };
 
 /**
@@ -103,6 +109,32 @@ public:
      * @return Index of the newly created setlist.
      */
     size_t CreateSetlist(const std::string &name);
+
+    /**
+     * @brief Copy a setlist (items, keys, tempos, notes) right after the
+     *        original. The copy is named "<name> (copy)".
+     * @return Index of the copy, or -1 if index was out of range.
+     */
+    int DuplicateSetlist(size_t index);
+
+    // --- Folders ---
+    const std::vector<SetlistFolder> &GetFolders() const { return m_folders; }
+    /** Create a folder; the name is made unique. Returns its index. */
+    int CreateFolder(const std::string &name);
+    bool RenameFolder(size_t index, const std::string &name);
+    /** Remove a folder. Its setlists are kept and moved out of it. */
+    bool RemoveFolder(size_t index);
+    void SetFolderExpanded(size_t index, bool expanded);
+    /** Move a setlist into a folder (empty name = no folder). */
+    bool MoveSetlistToFolder(size_t setlistIndex, const std::string &folder);
+
+    /** Insert an item into a setlist at a position (clamped to the end). */
+    bool InsertItem(size_t setlistIndex, size_t position,
+                    const std::string &name, const std::string &fullPath);
+
+    /** The item that follows the active one, or nullptr. */
+    const SetlistItem *GetNextItem() const;
+    const SetlistItem *GetActiveItem() const;
 
     /**
      * @brief Remove a setlist by index.
@@ -127,36 +159,79 @@ public:
     int GetActiveSetlistIndex() const { return m_activeSetlistIndex; }
     int GetActiveItemIndex() const { return m_activeItemIndex; }
 
+    /** Most recently played setlist (-1 if none) and the song it was on. */
+    int GetLastPlayedSetlistIndex() const { return m_lastPlayedSetlist; }
+    int GetLastPlayedItemIndex() const { return m_lastPlayedItem; }
+
     /**
      * @brief Activate a setlist, loading the first item into the viewer.
      * @param index Zero-based index of the setlist to activate.
-     * @param viewer The PdfViewer to load the first file into.
+     * @param viewer The DocumentViewer to load the first file into.
      * @return true if activated, false if the setlist was empty or load failed.
      */
-    bool ActivateSetlist(size_t index, PdfViewer &viewer);
+    bool ActivateSetlist(size_t index, DocumentViewer &viewer);
 
     /**
      * @brief Deactivate the current setlist, returning to normal navigation.
      */
     void Deactivate();
 
-    bool JumpToItem(size_t setlistIndex, size_t itemIndex, PdfViewer &viewer);
+    bool JumpToItem(size_t setlistIndex, size_t itemIndex, DocumentViewer &viewer);
 
-    bool Next(PdfViewer &viewer);
-    bool Previous(PdfViewer &viewer);
+    /**
+     * Turn the page, moving to the next/previous song at the end/start of a
+     * file. Songs that cannot be opened are skipped; see GetUnopenedSongs().
+     */
+    bool Next(DocumentViewer &viewer);
+    bool Previous(DocumentViewer &viewer);
 
-    bool CanGoNext(const PdfViewer &viewer) const;
-    bool CanGoPrevious(const PdfViewer &viewer) const;
+    bool CanGoNext(const DocumentViewer &viewer) const;
+    bool CanGoPrevious(const DocumentViewer &viewer) const;
 
-    bool SaveToFile(const std::string &filepath) const;
+    /** Names of the songs the last Next/Previous tried but could not open. */
+    const std::vector<std::string> &GetUnopenedSongs() const
+    {
+        return m_unopenedSongs;
+    }
+
+    /**
+     * @brief Save all setlists, replacing the file atomically.
+     *
+     * If the file exists but could not be loaded, it is first copied to
+     * "<file>.unreadable". If that copy fails, nothing is saved.
+     */
+    bool SaveToFile(const std::string &filepath);
+    /** @return false if the file is missing or unreadable. */
     bool LoadFromFile(const std::string &filepath);
+    /**
+     * Load a file, or, if it does not exist, the one an older version of the
+     * app used. Later saves should still go to filepath.
+     */
+    bool LoadFromFile(const std::string &filepath,
+                      const std::string &oldFilepath);
+    /** True while a save file that failed to load has not been backed up. */
+    bool HasUnreadableSaveFile() const { return !m_unreadablePath.empty(); }
+    const std::string &GetUnreadableSaveFile() const
+    {
+        return m_unreadablePath;
+    }
     static std::string GetDefaultSavePath();
+    /** Where older versions saved: the working directory. */
+    static std::string GetOldSavePath();
 
 private:
-    bool LoadActiveItem(PdfViewer &viewer, int itemIndex);
+    bool LoadActiveItem(DocumentViewer &viewer, int itemIndex);
+    /** Load the nearest song that opens, stepping by +1 or -1. */
+    bool LoadNearestItem(DocumentViewer &viewer, int step);
+    bool ParseSaveFile(std::istream &in);
     const Setlist *GetActiveSetlist() const;
 
     std::vector<Setlist> m_setlists;
+    std::vector<SetlistFolder> m_folders;
     int m_activeSetlistIndex = -1;
     int m_activeItemIndex = -1;
+    int m_lastPlayedSetlist = -1;
+    int m_lastPlayedItem = 0;
+    std::vector<std::string> m_unopenedSongs;
+    std::string m_unreadablePath;
 };

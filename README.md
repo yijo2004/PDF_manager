@@ -97,6 +97,21 @@ cmake --build build-windows --config Release --target PdfApp --parallel
 CMake copies `pdfium.dll` and `font.ttf` beside the executable after each
 build.
 
+## Tests
+
+Setlists, the library scan, file paths, and PDF loading have unit tests that need
+no window, PDFium, or downloads (`tests/fakes/` stands in for PDFium and OpenGL). On Windows and macOS they are built along with
+the app when no `--target` is given. To build only the tests, on any platform:
+
+```sh
+cmake -S . -B build/tests -DPDF_MANAGER_BUILD_APP=OFF
+cmake --build build/tests --config Debug
+ctest --test-dir build/tests -C Debug --output-on-failure
+```
+
+GitHub Actions builds the app and runs the tests on Windows and macOS, and runs
+the tests on Linux, on every push (`.github/workflows/build.yml`).
+
 ## Debug and Release Differences
 
 - **Debug** prioritizes debugging: compiler optimizations are reduced and debug
@@ -124,6 +139,7 @@ build.
 
 ```text
 src/                 Application source
+tests/               Unit tests
 macos/               macOS bundle metadata
 vendor/imgui/        Dear ImGui source and backends
 vendor/glfw/         Windows GLFW headers and libraries

@@ -8,6 +8,41 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(WIN32)
+    # pdfium's headers include windows.h, whose min/max macros break our code.
+    add_compile_definitions(NOMINMAX)
+endif()
+
+# The app itself only builds on Windows and macOS. The core library and its
+# tests have no GUI or PDFium dependency and build on any platform.
+if(WIN32 OR APPLE)
+    set(PDF_MANAGER_APP_SUPPORTED ON)
+else()
+    set(PDF_MANAGER_APP_SUPPORTED OFF)
+endif()
+option(PDF_MANAGER_BUILD_APP "Build the desktop app" ${PDF_MANAGER_APP_SUPPORTED})
+option(PDF_MANAGER_BUILD_TESTS "Build the unit tests" ON)
+
+add_library(pdf_core STATIC
+    src/path_utils.cpp
+    src/path_utils.h
+    src/pdf_library.cpp
+    src/pdf_library.h
+    src/setlist_gen.cpp
+    src/setlist_gen.h
+    src/document_viewer.h
+)
+target_include_directories(pdf_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+
+if(PDF_MANAGER_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+if(NOT PDF_MANAGER_BUILD_APP)
+    return()
+endif()
+
 # -----------------------------------------------------------------------------
 # 1. Setup Paths (Manual Layout)
 # -----------------------------------------------------------------------------
@@ -75,7 +110,6 @@ endif()
 set(IMGUI_DIR "${VENDOR_DIR}/imgui")
 set(IMGUI_SOURCES
     ${IMGUI_DIR}/imgui.cpp
-    ${IMGUI_DIR}/imgui_demo.cpp
     ${IMGUI_DIR}/imgui_draw.cpp
     ${IMGUI_DIR}/imgui_tables.cpp
     ${IMGUI_DIR}/imgui_widgets.cpp
@@ -96,11 +130,14 @@ endif()
 set(APP_SOURCES
     src/main.cpp
     src/app_init.cpp
-    src/ui_helpers.cpp
-    src/ui_panels.cpp
+    src/ui_theme.cpp
+    src/ui_actions.cpp
+    src/ui_app.cpp
+    src/ui_settings.cpp
+    src/ui_sidebar.cpp
+    src/ui_viewer.cpp
+    src/ui_inspector.cpp
     src/pdf_viewer.cpp
-    src/pdf_library.cpp
-    src/setlist_gen.cpp
 )
 
 # File dialogs have native implementations on Windows and macOS. Other
@@ -116,12 +153,12 @@ endif()
 
 set(APP_HEADERS
     src/app_init.h
-    src/ui_helpers.h
-    src/ui_panels.h
+    src/ui_state.h
+    src/ui_theme.h
+    src/ui_actions.h
+    src/ui_app.h
     src/pdf_viewer.h
-    src/pdf_library.h
     src/file_dialog.h
-    src/setlist_gen.h
 )
 
 if(APPLE)
@@ -130,10 +167,6 @@ endif()
 
 if(APPLE)
     set(MACOS_APP_ICON "${CMAKE_SOURCE_DIR}/src/assets/macos/app_icon.icns")
-    set_source_files_properties("${MACOS_APP_ICON}" PROPERTIES
-        MACOSX_PACKAGE_LOCATION "Resources"
-    )
-    list(APPEND APP_SOURCES "${MACOS_APP_ICON}")
 elseif(WIN32)
     list(APPEND APP_SOURCES src/windows/app_icon.rc)
 endif()
@@ -147,6 +180,7 @@ endif()
 
 # Include src directory for our headers
 target_include_directories(PdfApp PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(PdfApp PRIVATE pdf_core)
 
 # -----------------------------------------------------------------------------
 # 4. Platform-specific linking and packaging
@@ -198,6 +232,11 @@ if(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/font.ttf"
             "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources/font.ttf"
+        # Copied here rather than with MACOSX_PACKAGE_LOCATION, which runs after
+        # signing and so breaks the signature.
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${MACOS_APP_ICON}"
+            "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources/app_icon.icns"
         COMMAND install_name_tool -id "@rpath/libpdfium.dylib"
             "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Frameworks/libpdfium.dylib"
         COMMAND install_name_tool -change "./libpdfium.dylib"
