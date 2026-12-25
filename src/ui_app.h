@@ -47,6 +47,9 @@ inline constexpr ImGuiWindowFlags kPaneFlags =
     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse |
     ImGuiWindowFlags_NoBringToFrontOnFocus;
 
+/** Gap that a pane leaves at its inner edge, where the divider shows. */
+inline constexpr float kDivider = 1.0f;
+
 /** Start a fixed window without padding. End it with ImGui::End(). */
 void BeginPane(const char *id, ImVec2 pos, ImVec2 size, const ImVec4 &background,
                ImGuiWindowFlags flags = kPaneFlags);

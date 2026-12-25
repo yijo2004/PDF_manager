@@ -66,8 +66,8 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
     const int setlistIndex = ctx.setlists.GetActiveSetlistIndex();
     const int itemIndex = ctx.setlists.GetActiveItemIndex();
 
-    BeginPane("##Details", ImVec2(l.DetailsX(), l.origin.y),
-              ImVec2(l.detailsW, l.size.y), Theme::Toolbar);
+    BeginPane("##Details", ImVec2(l.DetailsX() + kDivider, l.origin.y),
+              ImVec2(l.detailsW - kDivider, l.size.y), Theme::Panel);
     // Each song has its own fields, so typing can't carry over to the next.
     ImGui::PushID(static_cast<int>(item.id));
 

@@ -282,7 +282,7 @@ void DrawSidePanel(AppContext &ctx, const Setlist &setlist,
                    const SetlistItem &item, ImVec2 pos, ImVec2 size)
 {
     ImGui::SetCursorScreenPos(pos);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::Panel);
     ImGui::BeginChild("##panel", size, ImGuiChildFlags_None,
                       kListFlags | ImGuiWindowFlags_NoScrollbar |
                           ImGuiWindowFlags_NoScrollWithMouse);
@@ -300,7 +300,7 @@ void DrawSidePanel(AppContext &ctx, const Setlist &setlist,
         const float y = pos.y + songsTop;
         ImGui::GetWindowDrawList()->AddLine(
             ImVec2(pos.x, y), ImVec2(pos.x + size.x, y),
-            ImGui::GetColorU32(Theme::FieldBorder));
+            ImGui::GetColorU32(Theme::Divider));
     }
     DrawSongs(ctx, setlist, songsTop, size.y - songsTop);
     ImGui::PopStyleColor();
@@ -316,8 +316,9 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     const ImVec2 size = viewport->Size;
     const float barH = Ui(58.0f);
     const float gap = Ui(12.0f);
-    const ImVec2 pagesPos(pos.x, pos.y + Ui(10.0f));
-    ImVec2 pagesSize(size.x, size.y - barH - Ui(10.0f));
+    // The same space around the pages as between them
+    const ImVec2 pagesPos(pos.x + gap, pos.y + gap);
+    ImVec2 pagesSize(size.x - gap * 2.0f, size.y - barH - gap * 2.0f);
 
     // A chart opened outside a setlist has neither songs nor notes to show.
     const SetlistItem *item = ctx.setlists.GetActiveItem();
@@ -329,7 +330,7 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     {
         panelSize.x = (std::min)(
             std::clamp(size.x * 0.22f, Ui(290.0f), Ui(420.0f)), size.x * 0.45f);
-        pagesSize.x -= panelSize.x + gap;
+        pagesSize.x -= panelSize.x;
     }
 
     // Two pages for the whole file or for none of it, so that turning a page
@@ -345,14 +346,14 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     if (!pointerActive)
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 
-    BeginPane("##Perform", pos, size, ImVec4(0, 0, 0, 1), kPerformFlags);
+    BeginPane("##Perform", pos, size, Theme::Canvas, kPerformFlags);
 
     DrawPages(viewer, pagesPos, pagesSize, gap);
     ImGui::SetCursorScreenPos(pos);
-    if (ImGui::InvisibleButton("##pages", ImVec2(pagesSize.x, size.y - barH)))
+    if (ImGui::InvisibleButton("##pages", ImVec2(size.x - panelSize.x, size.y - barH)))
     {
         const bool forward =
-            ImGui::GetMousePos().x >= pos.x + pagesSize.x * 0.5f;
+            ImGui::GetMousePos().x >= pagesPos.x + pagesSize.x * 0.5f;
         Later([&ctx, forward] {
             if (forward && CanGoNext(ctx))
                 GoNext(ctx);
@@ -360,9 +361,22 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
                 GoPrevious(ctx);
         });
     }
+    // The bar and the panel are one surface, with a line towards the pages.
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 corner(pos.x + size.x - panelSize.x, pos.y + size.y - barH);
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const ImU32 line = ImGui::GetColorU32(Theme::Divider);
+    dl->AddRectFilled(ImVec2(pos.x, corner.y), end,
+                      ImGui::GetColorU32(Theme::Panel));
+    dl->AddRectFilled(ImVec2(pos.x, corner.y), ImVec2(end.x, corner.y + kDivider),
+                      line);
     if (setlist)
-        DrawSidePanel(ctx, *setlist, *item,
-                      ImVec2(pos.x + size.x - panelSize.x, pos.y), panelSize);
+    {
+        dl->AddRectFilled(ImVec2(corner.x, pos.y),
+                          ImVec2(corner.x + kDivider, corner.y), line);
+        DrawSidePanel(ctx, *setlist, *item, ImVec2(corner.x + kDivider, pos.y),
+                      ImVec2(panelSize.x - kDivider, panelSize.y));
+    }
     DrawBar(ctx, ImVec2(pos.x, pos.y + size.y - barH), ImVec2(size.x, barH),
             pointerActive);
     ImGui::End();

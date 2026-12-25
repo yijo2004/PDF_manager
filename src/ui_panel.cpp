@@ -273,7 +273,8 @@ void RenderPanel(AppContext &ctx, const Layout &l)
     if (l.panelW <= 0.0f)
         return;
 
-    BeginPane("##Panel", l.origin, ImVec2(l.panelW, l.size.y), Theme::Panel);
+    BeginPane("##Panel", l.origin, ImVec2(l.panelW - kDivider, l.size.y),
+              Theme::Panel);
 
     const float line = ImGui::GetFrameHeightWithSpacing();
     float footerH = Ui(ui.panelView == PanelView::Home ? 12.0f : 76.0f);

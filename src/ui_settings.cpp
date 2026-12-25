@@ -48,20 +48,29 @@ static bool RenderFontSizeCombo(AppUiState &uiState)
     ImGui::TextUnformatted("Font size");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(Ui(160.0f));
-    if (!ImGui::BeginCombo("##fontSize", preview.c_str()))
+    // The same arrow as everywhere else in the app
+    const float size = ImGui::GetFrameHeight();
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const bool open = ImGui::BeginCombo("##fontSize", preview.c_str(),
+                                        ImGuiComboFlags_NoArrowButton);
+    DrawIcon(dl, Icon::Down,
+             ImVec2(pos.x + Ui(160.0f) - size * 0.5f, pos.y + size * 0.5f),
+             Ui(18.0f), ImGui::GetColorU32(Theme::TextDim));
+    if (!open)
         return false;
     if (ImGui::Selectable(autoLabel.c_str(), isAuto))
     {
         uiState.fontMode = AppFontMode::Auto;
         changed = true;
     }
-    for (int size : FONT_SIZE_OPTIONS)
+    for (int option : FONT_SIZE_OPTIONS)
     {
-        if (ImGui::Selectable(std::to_string(size).c_str(),
-                              !isAuto && uiState.fontSizePx == size))
+        if (ImGui::Selectable(std::to_string(option).c_str(),
+                              !isAuto && uiState.fontSizePx == option))
         {
             uiState.fontMode = AppFontMode::Manual;
-            uiState.fontSizePx = size;
+            uiState.fontSizePx = option;
             changed = true;
         }
     }
@@ -88,6 +97,9 @@ void RenderSettingsPopup(AppUiState &uiState)
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
     ImGui::PushStyleColor(ImGuiCol_Border, Theme::Outline);
     bool changed = RenderFontSizeCombo(uiState);
+    ImGui::Spacing();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Ui(3.0f), Ui(2.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Ui(10.0f), Ui(14.0f)));
     changed |= ImGui::Checkbox("Show two pages when they fit in Perform",
                                &uiState.perfTwoPages);
     changed |= ImGui::Checkbox("Show the next song in Perform",
@@ -99,6 +111,7 @@ void RenderSettingsPopup(AppUiState &uiState)
                                &uiState.restoreLastSession);
     changed |= ImGui::Checkbox("Save setlists automatically",
                                &uiState.autoSaveSetlists);
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     if (changed)

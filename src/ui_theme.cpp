@@ -43,20 +43,20 @@ void ApplyCustomTheme()
     c[ImGuiCol_TextDisabled] = Theme::TextDim;
     c[ImGuiCol_WindowBg] = Theme::Panel;
     c[ImGuiCol_ChildBg] = none;
-    c[ImGuiCol_PopupBg] = Theme::AddPanel;
+    c[ImGuiCol_PopupBg] = Theme::Raised;
     c[ImGuiCol_Border] = WithAlpha(Theme::Outline, 0.5f);
-    c[ImGuiCol_TitleBg] = Theme::AddPanel;
-    c[ImGuiCol_TitleBgActive] = Theme::AddPanel;
-    c[ImGuiCol_FrameBg] = Theme::Panel;
+    c[ImGuiCol_TitleBg] = Theme::Raised;
+    c[ImGuiCol_TitleBgActive] = Theme::Raised;
+    c[ImGuiCol_FrameBg] = Theme::Field;
     c[ImGuiCol_FrameBgHovered] = Theme::Hover;
-    c[ImGuiCol_FrameBgActive] = Theme::Panel;
+    c[ImGuiCol_FrameBgActive] = Theme::Field;
     c[ImGuiCol_Button] = none;
     c[ImGuiCol_ButtonHovered] = Theme::Hover;
     c[ImGuiCol_ButtonActive] = Theme::Canvas;
     c[ImGuiCol_Header] = Theme::Hover;
     c[ImGuiCol_HeaderHovered] = Theme::Hover;
     c[ImGuiCol_HeaderActive] = Theme::Canvas;
-    c[ImGuiCol_Separator] = WithAlpha(Theme::Outline, 0.4f);
+    c[ImGuiCol_Separator] = Theme::Divider;
     c[ImGuiCol_CheckMark] = Theme::Text;
     c[ImGuiCol_ScrollbarBg] = none;
     c[ImGuiCol_ScrollbarGrab] = WithAlpha(Theme::Outline, 0.45f);
@@ -436,9 +436,9 @@ bool DrawTextInput(const char *id, TextInput input, const ImVec4 &border,
 
     ImGui::PushStyleColor(ImGuiCol_Border, border);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::Field);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::Field);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::Field);
     std::string &text = *input.text;
     bool changed = false;
     if (input.kind == FieldKind::Multiline)
@@ -605,7 +605,7 @@ void DrawFieldBox(const char *id, ImVec2 size)
     const ImVec2 max(min.x + size.x, min.y + size.y);
     const bool typing = ImGui::GetActiveID() == ImGui::GetID(id);
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(min, max, U32(Theme::NotesBg), 4.0f);
+    dl->AddRectFilled(min, max, U32(Theme::Field), 4.0f);
     dl->AddRect(min, max, U32(typing ? Theme::Text : Theme::FieldBorder), 4.0f);
 }
 
