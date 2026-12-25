@@ -8,6 +8,11 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(WIN32)
+    # pdfium's headers include windows.h, whose min/max macros break our code.
+    add_compile_definitions(NOMINMAX)
+endif()
+
 # The app itself only builds on Windows and macOS. The core library and its
 # tests have no GUI or PDFium dependency and build on any platform.
 if(WIN32 OR APPLE)
@@ -162,10 +167,6 @@ endif()
 
 if(APPLE)
     set(MACOS_APP_ICON "${CMAKE_SOURCE_DIR}/src/assets/macos/app_icon.icns")
-    set_source_files_properties("${MACOS_APP_ICON}" PROPERTIES
-        MACOSX_PACKAGE_LOCATION "Resources"
-    )
-    list(APPEND APP_SOURCES "${MACOS_APP_ICON}")
 elseif(WIN32)
     list(APPEND APP_SOURCES src/windows/app_icon.rc)
 endif()
@@ -231,6 +232,11 @@ if(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/font.ttf"
             "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources/font.ttf"
+        # Copied here rather than with MACOSX_PACKAGE_LOCATION, which runs after
+        # signing and so breaks the signature.
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${MACOS_APP_ICON}"
+            "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources/app_icon.icns"
         COMMAND install_name_tool -id "@rpath/libpdfium.dylib"
             "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Frameworks/libpdfium.dylib"
         COMMAND install_name_tool -change "./libpdfium.dylib"

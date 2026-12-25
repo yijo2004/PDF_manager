@@ -36,8 +36,8 @@ jobs:
       - name: Check the app bundle
         run: |
           app="build-macos/PDF Manager.app"
-          ls -l "$app/Contents/Resources/font.ttf" "$app/Contents/Frameworks/libpdfium.dylib"
-          codesign --verify --deep "$app"
+          ls -l "$app/Contents/Resources/font.ttf" "$app/Contents/Resources/app_icon.icns" "$app/Contents/Frameworks/libpdfium.dylib"
+          codesign --verify --deep --verbose=2 "$app"
 
   linux:
     name: Linux tests
