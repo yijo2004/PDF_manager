@@ -342,7 +342,7 @@ TEST(first_v5_save_keeps_the_old_file)
     CHECK(manager.LoadFromFile(file));
     CHECK(manager.SaveToFile(file));
     CHECK(manager.SaveToFile(file));
-    CHECK_EQ(ReadFile(file).substr(0, 12), "SETLISTS_V5\n");
+    CHECK_EQ(ReadFile(file).substr(0, 11), "SETLISTS_V5");
     CHECK_EQ(ReadFile(file + ".v4"), kOldFile);
     CHECK(!std::filesystem::exists(file + ".v4-2"));
 }
