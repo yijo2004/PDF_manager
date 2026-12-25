@@ -50,7 +50,6 @@ enum class Icon
     Prev,
     Next,
     Down,
-    Close,
     Panel,
     Details,
     Thumbnails,
@@ -92,7 +91,7 @@ void DrawIcon(ImDrawList *drawList, Icon icon, ImVec2 center, float size,
               ImU32 color);
 
 // Small widgets
-bool SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
+void SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
                  float width);
 void TooltipIfHovered(const char *text);
 /** Shorten to fit, ending in "…". Never splits a character. */
@@ -112,9 +111,7 @@ enum class EditEvent
 struct EditOptions
 {
     float width = 0.0f;
-    const char *hint = "";
     ImVec4 color = Theme::Text;
-    ImVec4 hoverColor = Theme::Hover;
     /** Clicks start editing. If false, only `begin` does. */
     bool enabled = true;
     /** Start editing now. */

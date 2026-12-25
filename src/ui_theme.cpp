@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -27,9 +26,7 @@ void ApplyCustomTheme()
     style.ChildRounding = 0.0f;
     style.FrameRounding = 4.0f;
     style.PopupRounding = 4.0f;
-    style.GrabRounding = 4.0f;
     style.ScrollbarRounding = 4.0f;
-    style.TabRounding = 0.0f;
     style.WindowPadding = ImVec2(16.0f, 14.0f);
     style.FramePadding = ImVec2(12.0f, 7.0f);
     style.ItemSpacing = ImVec2(10.0f, 8.0f);
@@ -48,7 +45,6 @@ void ApplyCustomTheme()
     c[ImGuiCol_ChildBg] = none;
     c[ImGuiCol_PopupBg] = Theme::AddPanel;
     c[ImGuiCol_Border] = WithAlpha(Theme::Outline, 0.5f);
-    c[ImGuiCol_MenuBarBg] = Theme::Panel;
     c[ImGuiCol_TitleBg] = Theme::AddPanel;
     c[ImGuiCol_TitleBgActive] = Theme::AddPanel;
     c[ImGuiCol_FrameBg] = Theme::Panel;
@@ -61,17 +57,11 @@ void ApplyCustomTheme()
     c[ImGuiCol_HeaderHovered] = Theme::Hover;
     c[ImGuiCol_HeaderActive] = Theme::Canvas;
     c[ImGuiCol_Separator] = WithAlpha(Theme::Outline, 0.4f);
-    c[ImGuiCol_SeparatorHovered] = Theme::Outline;
-    c[ImGuiCol_SeparatorActive] = Theme::Text;
     c[ImGuiCol_CheckMark] = Theme::Text;
-    c[ImGuiCol_SliderGrab] = Theme::Outline;
-    c[ImGuiCol_SliderGrabActive] = Theme::Text;
     c[ImGuiCol_ScrollbarBg] = none;
     c[ImGuiCol_ScrollbarGrab] = WithAlpha(Theme::Outline, 0.45f);
     c[ImGuiCol_ScrollbarGrabHovered] = WithAlpha(Theme::Outline, 0.75f);
     c[ImGuiCol_ScrollbarGrabActive] = Theme::Outline;
-    c[ImGuiCol_Tab] = Theme::Panel;
-    c[ImGuiCol_TabHovered] = Theme::Hover;
     c[ImGuiCol_TextSelectedBg] = WithAlpha(Theme::Outline, 0.6f);
     c[ImGuiCol_NavCursor] = Theme::Text;
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.5f);
@@ -281,10 +271,6 @@ void DrawIcon(ImDrawList *dl, Icon icon, ImVec2 c, float size, ImU32 col)
     case Icon::Down:
         chevron(at(3, 6), at(8, 11), at(13, 6));
         break;
-    case Icon::Close:
-        line(at(4, 4), at(12, 12));
-        line(at(4, 12), at(12, 4));
-        break;
     case Icon::Panel:
         dl->AddRect(at(1.5f, 3), at(14.5f, 13), col, 1.5f * u, 0, stroke);
         line(at(6, 3), at(6, 13));
@@ -370,7 +356,7 @@ bool IconButton(const char *id, Icon icon, const char *tooltip, bool active,
 // Widgets
 // -----------------------------------------------------------------------------
 
-bool SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
+void SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
                  float width)
 {
     const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -384,13 +370,12 @@ bool SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
     ImGui::PushStyleColor(ImGuiCol_NavCursor,
                           typing ? ImVec4(0, 0, 0, 0) : Theme::Text);
     ImGui::SetNextItemWidth(width);
-    const bool changed = ImGui::InputTextWithHint(id, hint, buf, bufSize);
+    ImGui::InputTextWithHint(id, hint, buf, bufSize);
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
     DrawIcon(ImGui::GetWindowDrawList(), Icon::Search,
              ImVec2(pos.x + h * 0.52f, pos.y + h * 0.5f), Ui(17.0f),
              U32(Theme::TextDim));
-    return changed;
 }
 
 // -----------------------------------------------------------------------------
@@ -484,7 +469,7 @@ EditEvent EditableText(const char *id, std::string &text,
                 dl->AddRectFilled(ImVec2(pos.x - pad.x, pos.y - pad.y),
                                   ImVec2(pos.x + size.x + pad.x,
                                          pos.y + size.y + pad.y),
-                                  U32(options.hoverColor), 4.0f);
+                                  U32(Theme::Hover), 4.0f);
             }
         }
         else
@@ -492,14 +477,9 @@ EditEvent EditableText(const char *id, std::string &text,
             ImGui::Dummy(size);
         }
 
-        const bool empty = text.empty();
-        const std::string source = empty ? options.hint : text;
-        const ImU32 color =
-            U32(empty ? WithAlpha(options.color, options.color.w * 0.65f)
-                      : options.color);
-        const std::string fitted = FitText(source, options.width);
-        dl->AddText(pos, color, fitted.c_str());
-        if (fitted != source && options.enabled)
+        if (TextClipped(dl, pos, options.width, U32(options.color),
+                        text.c_str()) &&
+            options.enabled)
             TooltipIfHovered(text.c_str());
 
         if (clicked || options.begin)

@@ -100,19 +100,15 @@ void DrawEmptyCanvas(AppContext &ctx, ImVec2 pos, ImVec2 size)
         return;
     }
 
-    std::string title = "Choose a song";
-    std::string hint;
-    if (ctx.ui.addSongsOpen)
-    {
-        hint = "Click one to see its chart here.";
-    }
     PushText(TextStyle::PanelTitle);
-    DrawCenteredText(dl, c, FitText(title, size.x).c_str(),
+    DrawCenteredText(dl, c, FitText("Choose a song", size.x).c_str(),
                      ImGui::GetColorU32(Theme::Text));
     PopText();
-    DrawCenteredText(dl, ImVec2(c.x, c.y + Ui(27.0f)),
-                     FitText(hint, size.x).c_str(),
-                     ImGui::GetColorU32(Theme::TextDim));
+    if (ctx.ui.addSongsOpen)
+        DrawCenteredText(
+            dl, ImVec2(c.x, c.y + Ui(27.0f)),
+            FitText("Click one to see its chart here.", size.x).c_str(),
+            ImGui::GetColorU32(Theme::TextDim));
 }
 
 /** The page number, which turns into a field when clicked. */

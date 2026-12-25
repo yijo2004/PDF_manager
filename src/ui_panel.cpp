@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <string>
-#include <utility>
 
 #include "imgui.h"
 #include "pdf_library.h"
@@ -249,22 +248,6 @@ static void DrawFooter(AppContext &ctx, float width)
     ImGui::SetCursorPos(
         ImVec2(pad, ImGui::GetWindowHeight() - Ui(20.0f) - buttonH));
 
-    // The main action fills the width that the second one leaves.
-    const auto twoButtons = [&](const char *main, bool mainOn, const char *second,
-                                Icon secondIcon) {
-        const float gap = Ui(10.0f);
-        const float secondW =
-            (std::min)(ButtonWidth(second, secondIcon), inner * 0.55f);
-        ImGui::BeginDisabled(!mainOn);
-        const bool first =
-            PrimaryButton(main, ImVec2(inner - secondW - gap, buttonH));
-        ImGui::EndDisabled();
-        ImGui::SameLine(0.0f, gap);
-        const bool other =
-            SecondaryButton(second, ImVec2(secondW, buttonH), secondIcon);
-        return first ? 1 : other ? 2 : 0;
-    };
-
     if (ui.addSongsOpen)
     {
         if (PrimaryButton("Done", ImVec2(inner, buttonH)))
@@ -272,13 +255,17 @@ static void DrawFooter(AppContext &ctx, float width)
     }
     else if (ui.panelView == PanelView::Setlist)
     {
+        // The main action fills the width that the second one leaves.
+        const float gap = Ui(10.0f);
+        const float addW =
+            (std::min)(ButtonWidth("Add songs", Icon::Plus), inner * 0.55f);
         const Setlist *setlist = OpenedSetlist(ctx);
-        const int pressed =
-            twoButtons("Perform", setlist && setlist->GetItemCount() > 0,
-                       "Add songs", Icon::Plus);
-        if (pressed == 1)
+        ImGui::BeginDisabled(!setlist || setlist->GetItemCount() == 0);
+        if (PrimaryButton("Perform", ImVec2(inner - addW - gap, buttonH)))
             Later([&ctx] { EnterPerformMode(ctx); });
-        else if (pressed == 2)
+        ImGui::EndDisabled();
+        ImGui::SameLine(0.0f, gap);
+        if (SecondaryButton("Add songs", ImVec2(addW, buttonH), Icon::Plus))
             Later([&ctx] { OpenAddSongs(ctx); });
     }
     else

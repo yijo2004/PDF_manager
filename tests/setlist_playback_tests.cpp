@@ -6,7 +6,7 @@ TEST(next_walks_pages_then_songs_and_stops_at_the_end)
     FakeViewer viewer;
     viewer.documents = {{"a", 2}, {"b", 1}};
     AddSetlist(manager, "Gig", {"a", "b"});
-    CHECK(manager.ActivateSetlist(0, viewer));
+    CHECK(manager.JumpToItem(0, 0, viewer));
     CHECK(!manager.CanGoPrevious(viewer));
     CHECK(!manager.Previous(viewer));
 
@@ -40,7 +40,7 @@ TEST(zoom_is_kept_between_songs)
     FakeViewer viewer;
     viewer.documents = {{"a", 1}, {"b", 1}};
     AddSetlist(manager, "Gig", {"a", "b"});
-    CHECK(manager.ActivateSetlist(0, viewer));
+    CHECK(manager.JumpToItem(0, 0, viewer));
     viewer.SetZoom(1.5f);
     CHECK(manager.Next(viewer));
     CHECK_EQ(viewer.GetZoom(), 1.5f);
@@ -52,7 +52,7 @@ TEST(next_skips_songs_that_cannot_be_opened)
     FakeViewer viewer;
     viewer.documents = {{"a", 1}, {"d", 1}};
     AddSetlist(manager, "Gig", {"a", "missing 1", "missing 2", "d"});
-    CHECK(manager.ActivateSetlist(0, viewer));
+    CHECK(manager.JumpToItem(0, 0, viewer));
     CHECK(manager.Next(viewer));
     CHECK_EQ(viewer.path, "d");
     CHECK(manager.GetUnopenedSongs() ==
@@ -79,7 +79,7 @@ TEST(current_song_stays_when_no_later_song_opens)
     FakeViewer viewer;
     viewer.documents = {{"a", 1}};
     AddSetlist(manager, "Gig", {"a", "missing 1", "missing 2"});
-    CHECK(manager.ActivateSetlist(0, viewer));
+    CHECK(manager.JumpToItem(0, 0, viewer));
     CHECK(!manager.Next(viewer));
     CHECK_EQ(manager.GetUnopenedSongs().size(), 2u);
     CHECK_EQ(viewer.path, "a");
@@ -93,10 +93,10 @@ TEST(jumping_to_a_missing_song_keeps_the_current_one)
     viewer.documents = {{"a", 1}};
     AddSetlist(manager, "Gig", {"a", "missing"});
     AddSetlist(manager, "Empty", {});
-    CHECK(manager.ActivateSetlist(0, viewer));
+    CHECK(manager.JumpToItem(0, 0, viewer));
     CHECK(!manager.JumpToItem(0, 1, viewer));
     CHECK(!manager.JumpToItem(0, 9, viewer));
-    CHECK(!manager.ActivateSetlist(1, viewer));
+    CHECK(!manager.JumpToItem(1, 0, viewer));
     CHECK_EQ(manager.GetActiveSetlistIndex(), 0);
     CHECK_EQ(manager.GetActiveItemIndex(), 0);
 }

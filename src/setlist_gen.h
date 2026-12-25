@@ -57,13 +57,6 @@ public:
     void AssignNewIds();
 
     /**
-     * @brief Set the notes for an item by index.
-     * @param index Zero-based index of the item.
-     * @param notes The notes text to set.
-     */
-    void SetItemNotes(size_t index, const std::string &notes);
-
-    /**
      * @brief Add a PDF file to the end of the setlist by name and path.
      * @param name Display name for the item.
      * @param fullPath Absolute path to the PDF file.
@@ -104,11 +97,10 @@ private:
     uint64_t m_id = 0;
 };
 
-/** A named, collapsible group of setlists (one level, no nesting). */
+/** A named group of setlists (one level, no nesting). */
 struct SetlistFolder
 {
     std::string name;
-    bool expanded = true;
 };
 
 /** A copy of everything that is saved. See SetlistHistory. */
@@ -123,7 +115,7 @@ struct SetlistSnapshot
  * @brief Manages multiple setlists and handles combined PDF navigation
  *        across files within the active setlist.
  *
- * When a setlist is activated, Next/Previous will traverse pages within
+ * While a setlist is active, Next/Previous will traverse pages within
  * each PDF and automatically advance to the next/previous PDF in the
  * setlist when the end/start of a file is reached.
  */
@@ -151,7 +143,6 @@ public:
     bool RenameFolder(size_t index, const std::string &name);
     /** Remove a folder. Its setlists are kept and moved out of it. */
     bool RemoveFolder(size_t index);
-    void SetFolderExpanded(size_t index, bool expanded);
     /** Move a setlist into a folder (empty name = no folder). */
     bool MoveSetlistToFolder(size_t setlistIndex, const std::string &folder);
 
@@ -169,10 +160,7 @@ public:
                         const SongDetails &details);
 
     SetlistSnapshot TakeSnapshot() const;
-    /**
-     * Go back to a snapshot. The active song stays active if it still exists.
-     * Folders keep their current open or closed state.
-     */
+    /** Go back to a snapshot. The active song stays active if it still exists. */
     void RestoreSnapshot(const SetlistSnapshot &snapshot);
 
     /** The item that follows the active one, or nullptr. */
@@ -206,14 +194,6 @@ public:
     /** Most recently played setlist (-1 if none) and the song it was on. */
     int GetLastPlayedSetlistIndex() const { return m_lastPlayedSetlist; }
     int GetLastPlayedItemIndex() const { return m_lastPlayedItem; }
-
-    /**
-     * @brief Activate a setlist, loading the first item into the viewer.
-     * @param index Zero-based index of the setlist to activate.
-     * @param viewer The DocumentViewer to load the first file into.
-     * @return true if activated, false if the setlist was empty or load failed.
-     */
-    bool ActivateSetlist(size_t index, DocumentViewer &viewer);
 
     /** Make an item current when its file is already open in the viewer. */
     bool SetActiveItem(size_t setlistIndex, size_t itemIndex);

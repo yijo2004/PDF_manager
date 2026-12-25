@@ -175,8 +175,7 @@ TEST(round_trip_preserves_everything)
     SetlistManager manager;
     AddSetlist(manager, "Gig", {"C:\\new\\a.pdf", "/b.pdf"});
     AddSetlist(manager, "Empty", {});
-    const int folder = manager.CreateFolder("\xEC\x97\xAC\xEB\xA6\x84");
-    manager.SetFolderExpanded(static_cast<size_t>(folder), false);
+    manager.CreateFolder("\xEC\x97\xAC\xEB\xA6\x84");
     manager.MoveSetlistToFolder(0, manager.GetFolders()[0].name);
     SetlistItem &item = manager.GetSetlist(0)->GetItemsMut()[0];
     item.name = "Song: \xED\x95\x9C";
@@ -190,7 +189,6 @@ TEST(round_trip_preserves_everything)
     CHECK_EQ(loaded.GetSetlistCount(), 2u);
     CHECK_EQ(loaded.GetFolders().size(), 1u);
     CHECK_EQ(loaded.GetFolders()[0].name, "\xEC\x97\xAC\xEB\xA6\x84");
-    CHECK(!loaded.GetFolders()[0].expanded);
     CHECK_EQ(loaded.GetSetlist(0)->GetName(), "Gig");
     CHECK_EQ(loaded.GetSetlist(0)->GetFolder(), loaded.GetFolders()[0].name);
     CHECK_EQ(loaded.GetSetlist(0)->GetItemCount(), 2u);

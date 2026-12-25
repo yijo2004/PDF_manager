@@ -1,6 +1,5 @@
 #include "ui_actions.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>

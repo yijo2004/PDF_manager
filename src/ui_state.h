@@ -112,5 +112,5 @@ struct AppContext
     AppUiState &ui;
 };
 
-bool LoadUiSettings(AppUiState &uiState);
-bool SaveUiSettings(const AppUiState &uiState);
+void LoadUiSettings(AppUiState &uiState);
+void SaveUiSettings(const AppUiState &uiState);

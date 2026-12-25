@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <sstream>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -84,12 +83,6 @@ void Setlist::Clear()
     m_items.clear();
 }
 
-void Setlist::SetItemNotes(size_t index, const std::string &notes)
-{
-    if (index < m_items.size())
-        m_items[index].notes = notes;
-}
-
 size_t SetlistManager::CreateSetlist(const std::string &name)
 {
     std::string finalName = name;
@@ -160,12 +153,6 @@ bool SetlistManager::RemoveFolder(size_t index)
     }
     m_folders.erase(m_folders.begin() + static_cast<std::ptrdiff_t>(index));
     return true;
-}
-
-void SetlistManager::SetFolderExpanded(size_t index, bool expanded)
-{
-    if (index < m_folders.size())
-        m_folders[index].expanded = expanded;
 }
 
 bool SetlistManager::MoveSetlistToFolder(size_t setlistIndex,
@@ -297,16 +284,7 @@ void SetlistManager::RestoreSnapshot(const SetlistSnapshot &snapshot)
             : nullptr;
     const uint64_t lastPlayedId = lastPlayed ? lastPlayed->GetId() : 0;
 
-    std::vector<SetlistFolder> folders = snapshot.folders;
-    for (SetlistFolder &folder : folders)
-    {
-        for (const SetlistFolder &current : m_folders)
-        {
-            if (current.name == folder.name)
-                folder.expanded = current.expanded;
-        }
-    }
-    m_folders = std::move(folders);
+    m_folders = snapshot.folders;
     m_setlists = snapshot.setlists;
     m_songDetails = snapshot.songDetails;
 
@@ -440,31 +418,6 @@ const Setlist *SetlistManager::GetActiveSetlist() const
         return nullptr;
 
     return &m_setlists[static_cast<size_t>(m_activeSetlistIndex)];
-}
-
-bool SetlistManager::ActivateSetlist(size_t index, DocumentViewer &viewer)
-{
-    if (index >= m_setlists.size())
-        return false;
-
-    const Setlist &setlist = m_setlists[index];
-    if (setlist.GetItemCount() == 0)
-        return false;
-
-    int previousSetlist = m_activeSetlistIndex;
-    int previousItem = m_activeItemIndex;
-
-    m_activeSetlistIndex = static_cast<int>(index);
-    m_activeItemIndex = 0;
-
-    if (!LoadActiveItem(viewer, m_activeItemIndex))
-    {
-        m_activeSetlistIndex = previousSetlist;
-        m_activeItemIndex = previousItem;
-        return false;
-    }
-
-    return true;
 }
 
 bool SetlistManager::SetActiveItem(size_t setlistIndex, size_t itemIndex)
@@ -627,7 +580,8 @@ bool SetlistManager::CanGoPrevious(const DocumentViewer &viewer) const
 //   KEY:<key>                           KEY, BPM and NOTES are optional and
 //   BPM:<number>                        belong to the SONG or ITEM above them
 //   NOTES:<text, with \n and \\ escaped>
-//   FOLDER:<name>\t<1 if expanded>
+//   FOLDER:<name>\t1                    the 1 is for older versions, which
+//                                       could fold folders up
 //   SETLIST:<name>
 //   IN:<folder>
 //   ITEM:<display_name>\t<full_path>
@@ -765,8 +719,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
     }
 
     for (const auto &folder : m_folders)
-        out << "FOLDER:" << SingleLine(folder.name) << "\t" << (folder.expanded ? 1 : 0)
-            << "\n";
+        out << "FOLDER:" << SingleLine(folder.name) << "\t1\n";
 
     for (const auto &setlist : m_setlists)
     {
@@ -942,14 +895,11 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         }
         else if (line.rfind("FOLDER:", 0) == 0)
         {
-            std::string rest = line.substr(7);
-            SetlistFolder folder;
-            size_t tabPos = rest.find('\t');
-            folder.name = LegacyTextToUtf8(rest.substr(0, tabPos));
-            if (tabPos != std::string::npos)
-                folder.expanded = rest.substr(tabPos + 1) != "0";
-            if (!folder.name.empty())
-                loadedFolders.push_back(folder);
+            const std::string rest = line.substr(7);
+            const std::string name =
+                LegacyTextToUtf8(rest.substr(0, rest.find('\t')));
+            if (!name.empty())
+                loadedFolders.push_back({name});
         }
         else if (line.rfind("IN:", 0) == 0 && current)
         {
@@ -994,7 +944,7 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         for (const SetlistFolder &f : loadedFolders)
             known = known || f.name == setlist.GetFolder();
         if (!known)
-            loadedFolders.push_back({setlist.GetFolder(), true});
+            loadedFolders.push_back({setlist.GetFolder()});
     }
     // Older files don't say what to remember, so learn it from their setlists.
     if (version < 5)

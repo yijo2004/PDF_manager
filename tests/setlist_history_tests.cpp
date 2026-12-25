@@ -167,23 +167,6 @@ TEST(undo_with_no_history_does_nothing)
     CHECK_EQ(manager.GetSetlistCount(), 1u);
 }
 
-TEST(opening_a_folder_is_not_an_undo_step)
-{
-    SetlistManager manager;
-    manager.CreateFolder("Tour");
-    manager.SetFolderExpanded(0, false);
-    AddSetlist(manager, "Gig", {"a"});
-    SetlistHistory history(manager);
-    manager.RemoveItem(0, 0);
-    history.Commit("remove");
-    manager.SetFolderExpanded(0, true);
-    history.Amend();
-    history.Undo();
-    CHECK(manager.GetFolders()[0].expanded);
-    CHECK_EQ(manager.GetSetlist(0)->GetItemCount(), 1u);
-    CHECK(!history.CanUndo());
-}
-
 TEST(revert_drops_changes_since_the_last_step)
 {
     SetlistManager manager;

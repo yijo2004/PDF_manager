@@ -23,8 +23,6 @@ public:
     void Reset();
     /** Record a finished edit as one step. */
     void Commit(const std::string &label);
-    /** Accept a change that should not be a step of its own. */
-    void Amend();
     /** Drop changes made since the last step. */
     void Revert();
 

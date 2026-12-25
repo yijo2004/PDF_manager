@@ -142,7 +142,7 @@ void RenderSettingsPopup(AppUiState &uiState)
 // Settings persistence
 // =============================================================================
 
-bool LoadUiSettings(AppUiState &uiState)
+void LoadUiSettings(AppUiState &uiState)
 {
     const std::string settingsPath = UiSettingsPath();
     std::ifstream in(PathFromUtf8(settingsPath), std::ios::in);
@@ -161,11 +161,11 @@ bool LoadUiSettings(AppUiState &uiState)
     }
 #endif
     if (!in.is_open())
-        return false;
+        return;
 
     std::string line;
     if (!std::getline(in, line) || line != "PDF_MANAGER_UI_V1")
-        return false;
+        return;
 
     auto parseRatio = [](const std::string &value, float fallback,
                          float minValue, float maxValue) {
@@ -242,16 +242,14 @@ bool LoadUiSettings(AppUiState &uiState)
         else if (key == "lastSetlistName")
             uiState.lastSetlistName = LegacyTextToUtf8(value);
     }
-
-    return true;
 }
 
-bool SaveUiSettings(const AppUiState &uiState)
+void SaveUiSettings(const AppUiState &uiState)
 {
     std::ofstream out(PathFromUtf8(UiSettingsPath()),
                       std::ios::out | std::ios::trunc);
     if (!out.is_open())
-        return false;
+        return;
 
     out << "PDF_MANAGER_UI_V1\n";
     out << "sidebarVisible=" << (uiState.panelVisible ? 1 : 0) << "\n";
@@ -274,9 +272,5 @@ bool SaveUiSettings(const AppUiState &uiState)
     out << "lastSetlistIndex=" << uiState.lastSetlistIndex << "\n";
     out << "lastItemIndex=" << uiState.lastItemIndex << "\n";
     out << "lastSetlistName=" << uiState.lastSetlistName << "\n";
-    out.flush();
-    const bool writeSucceeded = out.good();
-    out.close();
-    return writeSucceeded && !out.fail();
 }
 

@@ -5,7 +5,6 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "pdf_library.h"
 #include "setlist_gen.h"
 #include "ui_actions.h"
 #include "ui_app.h"
