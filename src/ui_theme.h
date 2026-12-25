@@ -100,6 +100,9 @@ std::string FitText(const std::string &text, float width);
 bool TextClipped(ImDrawList *drawList, ImVec2 pos, float maxWidth,
                  ImU32 color, const char *text);
 
+void DrawCenteredText(ImDrawList *drawList, ImVec2 center, const char *text,
+                      ImU32 color);
+
 enum class EditEvent
 {
     None,
@@ -158,6 +161,12 @@ struct ListRowState
 };
 ListRowState ListRow(const char *id, float width, float height,
                      const ImVec4 *fill = nullptr);
+/** Continue below the row, whatever was drawn on it. */
+void EndRow(const ListRowState &row);
+/** Menu for a right click on the row. If true, call ImGui::EndPopup(). */
+bool BeginRowMenu(const ListRowState &row, const char *id);
+/** Menu item for something that deletes. */
+bool DangerMenuItem(const char *label, const char *shortcut = nullptr);
 /** Vertically centered in the row, shortened to fit. True if shortened. */
 bool RowText(const ListRowState &row, float x, float width, const char *text,
              const ImVec4 &color, bool alignRight = false);

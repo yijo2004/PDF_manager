@@ -1,6 +1,5 @@
 #include "ui_actions.h"
 
-#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
@@ -75,13 +74,11 @@ static void AfterTravel(AppContext &ctx)
     if (!setlist || ctx.setlists.IsActive() || ui.previewing ||
         ui.removedCurrentId == 0)
         return;
-    const auto &items = setlist->GetItems();
-    for (size_t i = 0; i < items.size(); i++)
-    {
-        if (items[i].id == ui.removedCurrentId &&
-            items[i].fullPath == ctx.viewer.GetFilepath())
-            ctx.setlists.SetActiveItem(static_cast<size_t>(index), i);
-    }
+    const int item = setlist->FindItemById(ui.removedCurrentId);
+    if (item >= 0 && setlist->GetItems()[static_cast<size_t>(item)].fullPath ==
+                         ctx.viewer.GetFilepath())
+        ctx.setlists.SetActiveItem(static_cast<size_t>(index),
+                                   static_cast<size_t>(item));
 }
 
 void UndoEdit(AppContext &ctx)
@@ -164,26 +161,33 @@ void RefreshLibrary(AppContext &ctx)
     ctx.ui.missingFilesStale = true;
 }
 
+/** Open a chart unless it is open already. Says so if that fails. */
+static bool LoadChart(AppContext &ctx, const PdfEntry &entry)
+{
+    if (ctx.viewer.GetFilepath() == entry.fullPath ||
+        ctx.viewer.Load(entry.fullPath))
+        return true;
+    ShowNotice(ctx.ui, "Can't open " + DisplayName(entry.filename));
+    return false;
+}
+
 void OpenLibraryFile(AppContext &ctx, size_t libraryIndex)
 {
     const auto &files = ctx.library.GetFiles();
-    if (libraryIndex >= files.size())
-        return;
+    if (libraryIndex < files.size() && LoadChart(ctx, files[libraryIndex]))
+        ctx.setlists.Deactivate();
+}
 
-    const PdfEntry &entry = files[libraryIndex];
-    if (ctx.viewer.GetFilepath() != entry.fullPath &&
-        !ctx.viewer.Load(entry.fullPath))
-    {
-        ShowNotice(ctx.ui, "Can't open " + DisplayName(entry.filename));
-        return;
-    }
+/** Close the chart; no song is current any more. */
+static void CloseChart(AppContext &ctx)
+{
     ctx.setlists.Deactivate();
+    ctx.viewer.Close();
 }
 
 void CloseDocument(AppContext &ctx)
 {
-    ctx.setlists.Deactivate();
-    ctx.viewer.Close();
+    CloseChart(ctx);
     if (ctx.ui.performMode)
         ExitPerformMode(ctx);
 }
@@ -227,10 +231,7 @@ static void PlayOnly(AppContext &ctx, int index)
         return;
     OpenAnySong(ctx, index);
     if (ctx.setlists.GetActiveSetlistIndex() != index)
-    {
-        ctx.setlists.Deactivate();
-        ctx.viewer.Close();
-    }
+        CloseChart(ctx);
 }
 
 /** Go back from a previewed chart to the current song, if there is one. */
@@ -246,8 +247,7 @@ static void EndPreview(AppContext &ctx)
         ctx.viewer.GoToPage(ui.previewReturnPage);
         return;
     }
-    ctx.setlists.Deactivate();
-    ctx.viewer.Close();
+    CloseChart(ctx);
 }
 
 void OpenSetlist(AppContext &ctx, int index)
@@ -303,6 +303,32 @@ void DuplicateSetlist(AppContext &ctx, int index)
         OpenSetlist(ctx, copy);
 }
 
+/** Id of the current song if it is in this setlist, or 0. */
+static uint64_t CurrentSongIn(const AppContext &ctx, int index)
+{
+    const SetlistItem *item = ctx.setlists.GetActiveItem();
+    return item && ctx.setlists.GetActiveSetlistIndex() == index ? item->id : 0;
+}
+
+void ClearSongs(AppContext &ctx, int index)
+{
+    const Setlist *setlist = ctx.setlists.GetSetlist(static_cast<size_t>(index));
+    if (!setlist)
+        return;
+    const std::string label = "Cleared " + setlist->GetName();
+    ctx.ui.removedCurrentId = CurrentSongIn(ctx, index);
+    ctx.setlists.ClearSetlist(static_cast<size_t>(index));
+    CommitEdit(ctx, label, true);
+}
+
+void MoveSetlist(AppContext &ctx, int index, const std::string &folder)
+{
+    const Setlist *setlist = ctx.setlists.GetSetlist(static_cast<size_t>(index));
+    if (setlist && setlist->GetFolder() != folder &&
+        ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(index), folder))
+        CommitEdit(ctx, "Move setlist");
+}
+
 void DeleteSetlist(AppContext &ctx, int index)
 {
     const Setlist *setlist = ctx.setlists.GetSetlist(static_cast<size_t>(index));
@@ -311,9 +337,7 @@ void DeleteSetlist(AppContext &ctx, int index)
     const std::string label = "Deleted " + setlist->GetName();
     if (setlist->GetId() == ctx.ui.openSetlistId)
         ShowHome(ctx);
-    const SetlistItem *active = ctx.setlists.GetActiveItem();
-    ctx.ui.removedCurrentId =
-        active && ctx.setlists.GetActiveSetlistIndex() == index ? active->id : 0;
+    ctx.ui.removedCurrentId = CurrentSongIn(ctx, index);
     ctx.setlists.RemoveSetlist(static_cast<size_t>(index));
     CommitEdit(ctx, label, true);
 }
@@ -334,16 +358,9 @@ void CreateFolderAndRename(AppContext &ctx, int setlistToMove)
 
 void DeleteFolder(AppContext &ctx, const std::string &name)
 {
-    const auto &folders = ctx.setlists.GetFolders();
-    for (size_t i = 0; i < folders.size(); i++)
-    {
-        if (folders[i].name != name)
-            continue;
-        const std::string label = "Deleted " + name;
-        ctx.setlists.RemoveFolder(i);
-        CommitEdit(ctx, label, true);
-        return;
-    }
+    const int index = ctx.setlists.FindFolder(name);
+    if (index >= 0 && ctx.setlists.RemoveFolder(static_cast<size_t>(index)))
+        CommitEdit(ctx, "Deleted " + name, true);
 }
 
 void TogglePanel(AppContext &ctx)
@@ -351,6 +368,13 @@ void TogglePanel(AppContext &ctx)
     if (ctx.ui.panelVisible && ctx.ui.addSongsOpen)
         CloseAddSongs(ctx);
     ctx.ui.panelVisible = !ctx.ui.panelVisible;
+}
+
+void MoveSong(AppContext &ctx, int setlistIndex, int from, int to)
+{
+    if (ctx.setlists.MoveItem(static_cast<size_t>(setlistIndex),
+                              static_cast<size_t>(from), static_cast<size_t>(to)))
+        CommitEdit(ctx, "Move song");
 }
 
 void RemoveSong(AppContext &ctx, int setlistIndex, int itemIndex)
@@ -362,9 +386,8 @@ void RemoveSong(AppContext &ctx, int setlistIndex, int itemIndex)
         return;
     const SetlistItem &item = setlist->GetItems()[static_cast<size_t>(itemIndex)];
     const std::string label = "Removed " + DisplayName(item.name);
-    const bool current = ctx.setlists.GetActiveSetlistIndex() == setlistIndex &&
-                         ctx.setlists.GetActiveItemIndex() == itemIndex;
-    ctx.ui.removedCurrentId = current ? item.id : 0;
+    ctx.ui.removedCurrentId =
+        CurrentSongIn(ctx, setlistIndex) == item.id ? item.id : 0;
     ctx.setlists.RemoveItem(static_cast<size_t>(setlistIndex),
                             static_cast<size_t>(itemIndex));
     CommitEdit(ctx, label, true);
@@ -451,11 +474,8 @@ void PreviewSong(AppContext &ctx, size_t libraryIndex)
     if (ctx.viewer.GetFilepath() == entry.fullPath)
         return;
     const int page = ctx.viewer.GetCurrentPage();
-    if (!ctx.viewer.Load(entry.fullPath))
-    {
-        ShowNotice(ctx.ui, "Can't open " + DisplayName(entry.filename));
+    if (!LoadChart(ctx, entry))
         return;
-    }
     if (!ctx.ui.previewing)
         ctx.ui.previewReturnPage = page;
     ctx.ui.previewing = true;
@@ -597,13 +617,7 @@ void ExitPerformMode(AppContext &ctx)
 
 std::string DisplayName(const std::string &name)
 {
-    if (name.size() > 4)
-    {
-        std::string ext = name.substr(name.size() - 4);
-        for (char &c : ext)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".pdf")
-            return ComposeHangul(name.substr(0, name.size() - 4));
-    }
+    if (name.size() > 4 && HasPdfExtension(name))
+        return ComposeHangul(name.substr(0, name.size() - 4));
     return ComposeHangul(name);
 }

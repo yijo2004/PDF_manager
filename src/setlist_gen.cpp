@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -36,11 +35,7 @@ void Setlist::AssignNewIds()
 
 bool Setlist::AddItem(const std::string &name, const std::string &fullPath)
 {
-    if (fullPath.empty())
-        return false;
-
-    m_items.push_back({name, fullPath, {}, {}, 0, NewId()});
-    return true;
+    return InsertItem(m_items.size(), name, fullPath);
 }
 
 bool Setlist::InsertItem(size_t index, const std::string &name,
@@ -51,8 +46,18 @@ bool Setlist::InsertItem(size_t index, const std::string &name,
 
     index = (std::min)(index, m_items.size());
     m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(index),
-                   SetlistItem{name, fullPath, {}, {}, 0, NewId()});
+                   SetlistItem{{}, name, fullPath, NewId()});
     return true;
+}
+
+int Setlist::FindItemById(uint64_t id) const
+{
+    for (size_t i = 0; i < m_items.size(); i++)
+    {
+        if (m_items[i].id == id)
+            return static_cast<int>(i);
+    }
+    return -1;
 }
 
 bool Setlist::RemoveItem(size_t index)
@@ -93,6 +98,22 @@ size_t SetlistManager::CreateSetlist(const std::string &name)
 
     m_setlists.emplace_back(finalName);
     return m_setlists.size() - 1;
+}
+
+static int FindFolderIn(const std::vector<SetlistFolder> &folders,
+                        const std::string &name)
+{
+    for (size_t i = 0; i < folders.size(); i++)
+    {
+        if (folders[i].name == name)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int SetlistManager::FindFolder(const std::string &name) const
+{
+    return FindFolderIn(m_folders, name);
 }
 
 static std::string UniqueFolderName(const std::vector<SetlistFolder> &folders,
@@ -159,17 +180,9 @@ bool SetlistManager::MoveSetlistToFolder(size_t setlistIndex,
                                          const std::string &folder)
 {
     Setlist *setlist = GetSetlist(setlistIndex);
-    if (!setlist)
+    if (!setlist || (!folder.empty() && FindFolder(folder) < 0))
         return false;
 
-    if (!folder.empty())
-    {
-        bool exists = false;
-        for (const SetlistFolder &f : m_folders)
-            exists = exists || f.name == folder;
-        if (!exists)
-            return false;
-    }
     setlist->SetFolder(folder);
     return true;
 }
@@ -190,13 +203,6 @@ int SetlistManager::DuplicateSetlist(size_t index)
     if (m_lastPlayedSetlist >= static_cast<int>(newIndex))
         m_lastPlayedSetlist++;
     return static_cast<int>(newIndex);
-}
-
-static void ApplyDetails(SetlistItem &item, const SongDetails &details)
-{
-    item.key = details.key;
-    item.bpm = details.bpm;
-    item.notes = details.notes;
 }
 
 const SongDetails *
@@ -224,7 +230,7 @@ bool SetlistManager::SetItemDetails(size_t setlistIndex, size_t itemIndex,
         remembered.notes = details.notes;
     if (remembered.IsEmpty())
         m_songDetails.erase(item.fullPath);
-    ApplyDetails(item, details);
+    item.SetDetails(details);
     return true;
 }
 
@@ -240,7 +246,7 @@ bool SetlistManager::InsertItem(size_t setlistIndex, size_t position,
     if (!setlist->InsertItem(position, name, fullPath))
         return false;
     if (const SongDetails *details = GetSongDetails(fullPath))
-        ApplyDetails(setlist->GetItemsMut()[position], *details);
+        setlist->GetItemsMut()[position].SetDetails(*details);
 
     if (static_cast<int>(setlistIndex) == m_activeSetlistIndex &&
         static_cast<int>(position) <= m_activeItemIndex)
@@ -292,17 +298,10 @@ void SetlistManager::RestoreSnapshot(const SetlistSnapshot &snapshot)
     if (!activeSetlistId)
         return;
     const int activeIndex = FindSetlistById(activeSetlistId);
-    int itemIndex = -1;
-    if (activeIndex >= 0)
-    {
-        const auto &items =
-            m_setlists[static_cast<size_t>(activeIndex)].GetItems();
-        for (size_t i = 0; i < items.size(); i++)
-        {
-            if (items[i].id == activeItemId)
-                itemIndex = static_cast<int>(i);
-        }
-    }
+    const int itemIndex =
+        activeIndex >= 0 ? m_setlists[static_cast<size_t>(activeIndex)]
+                               .FindItemById(activeItemId)
+                         : -1;
     m_activeSetlistIndex = itemIndex >= 0 ? activeIndex : -1;
     m_activeItemIndex = itemIndex;
 }
@@ -594,6 +593,12 @@ namespace
 {
 constexpr int kFileVersion = 5;
 
+void RemoveIfPossible(const std::filesystem::path &path)
+{
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+}
+
 bool ReplaceSaveFile(const std::filesystem::path &temporaryPath,
                      const std::filesystem::path &destinationPath)
 {
@@ -601,20 +606,14 @@ bool ReplaceSaveFile(const std::filesystem::path &temporaryPath,
     if (MoveFileExW(temporaryPath.c_str(), destinationPath.c_str(),
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return true;
-
-    std::error_code cleanupError;
-    std::filesystem::remove(temporaryPath, cleanupError);
-    return false;
 #else
     std::error_code renameError;
     std::filesystem::rename(temporaryPath, destinationPath, renameError);
     if (!renameError)
         return true;
-
-    std::error_code cleanupError;
-    std::filesystem::remove(temporaryPath, cleanupError);
-    return false;
 #endif
+    RemoveIfPossible(temporaryPath);
+    return false;
 }
 
 /** Copy a file to the first free "<file><suffix>[-N]" name. */
@@ -633,8 +632,7 @@ bool BackUpFile(const std::filesystem::path &path, const std::string &suffix)
     if (std::filesystem::copy_file(path, backup, error))
         return true;
 
-    std::error_code cleanupError;
-    std::filesystem::remove(backup, cleanupError);
+    RemoveIfPossible(backup);
     return false;
 }
 
@@ -685,15 +683,14 @@ std::string UnescapeNotes(const std::string &escaped)
     return notes;
 }
 
-void WriteDetails(std::ostream &out, const std::string &key, int bpm,
-                  const std::string &notes)
+void WriteDetails(std::ostream &out, const SongDetails &details)
 {
-    if (!key.empty())
-        out << "KEY:" << SingleLine(key) << "\n";
-    if (bpm > 0)
-        out << "BPM:" << bpm << "\n";
-    if (!notes.empty())
-        out << "NOTES:" << EscapeNotes(notes) << "\n";
+    if (!details.key.empty())
+        out << "KEY:" << SingleLine(details.key) << "\n";
+    if (details.bpm > 0)
+        out << "BPM:" << details.bpm << "\n";
+    if (!details.notes.empty())
+        out << "NOTES:" << EscapeNotes(details.notes) << "\n";
 }
 } // namespace
 
@@ -715,7 +712,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
     for (const auto &[path, details] : m_songDetails)
     {
         out << "SONG:" << path << "\n";
-        WriteDetails(out, details.key, details.bpm, details.notes);
+        WriteDetails(out, details);
     }
 
     for (const auto &folder : m_folders)
@@ -730,7 +727,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
         {
             out << "ITEM:" << SingleLine(item.name) << "\t" << item.fullPath
                 << "\n";
-            WriteDetails(out, item.key, item.bpm, item.notes);
+            WriteDetails(out, item);
         }
     }
 
@@ -740,8 +737,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
     out.close();
     if (!writeSucceeded || out.fail())
     {
-        std::error_code cleanupError;
-        std::filesystem::remove(temporaryPath, cleanupError);
+        RemoveIfPossible(temporaryPath);
         std::cerr << "[SetlistManager] Failed while writing: " << filepath
                   << "\n";
         return false;
@@ -761,8 +757,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
     if (!backUpOnce(m_unreadablePath, ".unreadable") ||
         !backUpOnce(m_oldVersionPath, ".v" + std::to_string(m_oldVersion)))
     {
-        std::error_code cleanupError;
-        std::filesystem::remove(temporaryPath, cleanupError);
+        RemoveIfPossible(temporaryPath);
         std::cerr << "[SetlistManager] Not saving: could not back up "
                   << filepath << "\n";
         return false;
@@ -841,9 +836,7 @@ int SetlistManager::ParseSaveFile(std::istream &in)
     std::map<std::string, SongDetails> loadedDetails;
     Setlist *current = nullptr;
     // Where KEY, BPM and NOTES lines go: the latest SONG or ITEM.
-    std::string *key = nullptr;
-    int *bpm = nullptr;
-    std::string *notes = nullptr;
+    SongDetails *details = nullptr;
     bool foundEnd = false;
 
     while (std::getline(in, line))
@@ -861,21 +854,16 @@ int SetlistManager::ParseSaveFile(std::istream &in)
             std::string name = LegacyTextToUtf8(line.substr(8));
             loadedSetlists.emplace_back(name);
             current = &loadedSetlists.back();
-            key = notes = nullptr;
-            bpm = nullptr;
+            details = nullptr;
         }
         else if (line.rfind("SONG:", 0) == 0)
         {
-            SongDetails &details = loadedDetails[line.substr(5)];
-            key = &details.key;
-            bpm = &details.bpm;
-            notes = &details.notes;
+            details = &loadedDetails[line.substr(5)];
         }
         else if (line.rfind("ITEM:", 0) == 0 && current)
         {
             // Item — format is "ITEM:<name>\t<path>"
-            key = notes = nullptr;
-            bpm = nullptr;
+            details = nullptr;
             std::string rest = line.substr(5);
             size_t tabPos = rest.find('\t');
             if (tabPos != std::string::npos)
@@ -885,12 +873,7 @@ int SetlistManager::ParseSaveFile(std::istream &in)
                 std::string path =
                     LegacyTextToUtf8(rest.substr(tabPos + 1));
                 if (current->AddItem(name, path))
-                {
-                    SetlistItem &item = current->GetItemsMut().back();
-                    key = &item.key;
-                    bpm = &item.bpm;
-                    notes = &item.notes;
-                }
+                    details = &current->GetItemsMut().back();
             }
         }
         else if (line.rfind("FOLDER:", 0) == 0)
@@ -905,23 +888,23 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         {
             current->SetFolder(LegacyTextToUtf8(line.substr(3)));
         }
-        else if (line.rfind("KEY:", 0) == 0 && key)
+        else if (line.rfind("KEY:", 0) == 0 && details)
         {
-            *key = LegacyTextToUtf8(line.substr(4));
+            details->key = LegacyTextToUtf8(line.substr(4));
         }
-        else if (line.rfind("BPM:", 0) == 0 && bpm)
+        else if (line.rfind("BPM:", 0) == 0 && details)
         {
             try
             {
-                *bpm = std::stoi(line.substr(4));
+                details->bpm = std::stoi(line.substr(4));
             }
             catch (...)
             {
             }
         }
-        else if (line.rfind("NOTES:", 0) == 0 && notes)
+        else if (line.rfind("NOTES:", 0) == 0 && details)
         {
-            *notes = UnescapeNotes(LegacyTextToUtf8(line.substr(6)));
+            details->notes = UnescapeNotes(LegacyTextToUtf8(line.substr(6)));
         }
         // Skip unknown lines gracefully
     }
@@ -938,12 +921,8 @@ int SetlistManager::ParseSaveFile(std::istream &in)
     // A setlist may refer to a folder that has no FOLDER line; create it.
     for (const Setlist &setlist : loadedSetlists)
     {
-        if (setlist.GetFolder().empty())
-            continue;
-        bool known = false;
-        for (const SetlistFolder &f : loadedFolders)
-            known = known || f.name == setlist.GetFolder();
-        if (!known)
+        if (!setlist.GetFolder().empty() &&
+            FindFolderIn(loadedFolders, setlist.GetFolder()) < 0)
             loadedFolders.push_back({setlist.GetFolder()});
     }
     // Older files don't say what to remember, so learn it from their setlists.
@@ -953,13 +932,13 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         {
             for (const SetlistItem &item : setlist.GetItems())
             {
-                SongDetails &details = loadedDetails[item.fullPath];
+                SongDetails &known = loadedDetails[item.fullPath];
                 if (!item.key.empty())
-                    details.key = item.key;
+                    known.key = item.key;
                 if (item.bpm > 0)
-                    details.bpm = item.bpm;
+                    known.bpm = item.bpm;
                 if (!item.notes.empty())
-                    details.notes = item.notes;
+                    known.notes = item.notes;
             }
         }
     }
@@ -974,27 +953,7 @@ int SetlistManager::ParseSaveFile(std::istream &in)
 
 std::string SetlistManager::GetDefaultSavePath()
 {
-#ifdef __APPLE__
-    // macOS application bundles are not a writable data location. Keep user
-    // data in the standard per-user Application Support directory instead.
-    if (const char *home = std::getenv("HOME"))
-    {
-        try
-        {
-            const std::filesystem::path dataDirectory =
-                std::filesystem::path(home) / "Library" /
-                "Application Support" / "PDF Manager";
-            std::filesystem::create_directories(dataDirectory);
-            return PathToUtf8(dataDirectory / "setlists.dat");
-        }
-        catch (const std::filesystem::filesystem_error &)
-        {
-            // Fall through to the existing working-directory behavior.
-        }
-    }
-#endif
-
-    return ExecutableSiblingPath("setlists.dat");
+    return UserDataPath("setlists.dat");
 }
 
 std::string SetlistManager::GetOldSavePath() { return "setlists.dat"; }

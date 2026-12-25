@@ -47,6 +47,10 @@ inline constexpr ImGuiWindowFlags kPaneFlags =
     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse |
     ImGuiWindowFlags_NoBringToFrontOnFocus;
 
+/** Start a fixed window without padding. End it with ImGui::End(). */
+void BeginPane(const char *id, ImVec2 pos, ImVec2 size, const ImVec4 &background,
+               ImGuiWindowFlags flags = kPaneFlags);
+
 /** Draw the whole UI for one frame. */
 void RenderApp(AppContext &ctx);
 /**
@@ -61,8 +65,10 @@ void Later(std::function<void()> action);
 void HandleEdit(AppContext &ctx, EditEvent event, const char *label,
                 std::function<void()> apply);
 /** The same for a name, which can't be left empty. */
-void HandleNameEdit(AppContext &ctx, EditEvent event, const char *label,
-                    const std::string &name, std::function<void()> apply);
+void HandleSetlistRename(AppContext &ctx, EditEvent event, int index,
+                         const std::string &name);
+void HandleSongRename(AppContext &ctx, EditEvent event, int setlistIndex,
+                      int itemIndex, const std::string &name);
 /** True while a menu or prompt is open. */
 bool PopupOpen();
 
@@ -76,7 +82,7 @@ void DrawAppMenu(AppContext &ctx);
 /** Actions for one setlist, shared by its right-click menu and "...". */
 void DrawSetlistActions(AppContext &ctx, int setlistIndex);
 /** Problems with saving. Returns false if there is nothing to say. */
-bool DrawSaveStatus(AppContext &ctx, float width);
+void DrawSaveStatus(AppContext &ctx, float width);
 /** Link back to the list of setlists, with the given text. */
 void DrawBackLink(AppContext &ctx, const std::string &text, Icon icon);
 /** Quiet, frameless button for the "..." menus. */

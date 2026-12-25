@@ -23,23 +23,9 @@ void FolderDropTarget(AppContext &ctx, const std::string &folder)
     if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(kDragSetlist))
     {
         const int index = *static_cast<const int *>(payload->Data);
-        Later([&ctx, index, folder] {
-            const Setlist *setlist =
-                ctx.setlists.GetSetlist(static_cast<size_t>(index));
-            if (setlist && setlist->GetFolder() != folder &&
-                ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(index),
-                                                 folder))
-                CommitEdit(ctx, "Move setlist");
-        });
+        Later([&ctx, index, folder] { MoveSetlist(ctx, index, folder); });
     }
     ImGui::EndDragDropTarget();
-}
-
-bool FolderExists(const AppContext &ctx, const std::string &name)
-{
-    const auto &folders = ctx.setlists.GetFolders();
-    return std::any_of(folders.begin(), folders.end(),
-                       [&](const SetlistFolder &f) { return f.name == name; });
 }
 
 void ChooseFolder(AppUiState &ui, const std::string &folder)
@@ -54,10 +40,8 @@ void DrawFolderActions(AppContext &ctx, const std::string &folder)
         Later([&ctx, folder] { CreateSetlistAndOpen(ctx, folder); });
     if (ImGui::MenuItem("Rename"))
         ctx.ui.renameFolder = folder;
-    ImGui::PushStyleColor(ImGuiCol_Text, Theme::Danger);
-    if (ImGui::MenuItem("Delete folder, keep setlists"))
+    if (DangerMenuItem("Delete folder, keep setlists"))
         Later([&ctx, folder] { DeleteFolder(ctx, folder); });
-    ImGui::PopStyleColor();
 }
 
 constexpr float kIconX = 9.0f;
@@ -90,7 +74,7 @@ ListRowState PanelRow(const char *id, Icon icon, const char *label, bool chosen,
         RowText(row, x, width - pad - countW - Ui(12.0f) - x, label, Theme::Text);
         PopText();
     }
-    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+    EndRow(row);
     return row;
 }
 
@@ -140,13 +124,11 @@ void DrawFolder(AppContext &ctx, size_t folderIndex)
         });
     }
     PopText();
-    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+    EndRow(row);
 
     if (row.clicked)
         ChooseFolder(ui, folder);
-    if (row.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
-        ImGui::OpenPopup("##folderMenu");
-    if (ImGui::BeginPopup("##folderMenu"))
+    if (BeginRowMenu(row, "##folderMenu"))
     {
         DrawFolderActions(ctx, folder);
         ImGui::EndPopup();
@@ -247,9 +229,7 @@ void DrawSetlistRow(AppContext &ctx, int index, bool showFolder)
     ImGui::SetCursorScreenPos(ImVec2(row.min.x + pad, row.min.y + Ui(14.0f)));
     const EditEvent event = EditableText("##name", name, options);
     PopText();
-    HandleNameEdit(ctx, event, "Rename setlist", name, [&ctx, index, name] {
-        ctx.setlists.GetSetlist(static_cast<size_t>(index))->SetName(name);
-    });
+    HandleSetlistRename(ctx, event, index, name);
     const std::string songs = setlist.GetItemCount() == 0
                                   ? "No songs yet"
                                   : SongNames(setlist, ", ");
@@ -267,7 +247,7 @@ void DrawSetlistRow(AppContext &ctx, int index, bool showFolder)
         DrawSetlistActions(ctx, index);
         ImGui::EndPopup();
     }
-    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+    EndRow(row);
     ImGui::PopID();
 }
 
@@ -312,7 +292,7 @@ void DrawFolders(AppContext &ctx, float footerH)
     const float pad = PanelPadding();
     const float width = ImGui::GetWindowWidth();
     // The folder may have gone through undo or in its own menu.
-    if (!ui.homeFolder.empty() && !FolderExists(ctx, ui.homeFolder))
+    if (!ui.homeFolder.empty() && ctx.setlists.FindFolder(ui.homeFolder) < 0)
         ui.homeFolder.clear();
 
     ImGui::SetCursorPos(ImVec2(pad, Ui(16.0f)));

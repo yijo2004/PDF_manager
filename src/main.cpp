@@ -113,8 +113,10 @@ int main(int, char **)
         // Begin ImGui frame
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
-        ApplyAppFontSize(window, uiState.fontMode == AppFontMode::Manual,
-                         uiState.fontSizePx);
+        ImGui::GetStyle().FontSizeBase =
+            static_cast<float>(uiState.fontMode == AppFontMode::Manual
+                                   ? uiState.fontSizePx
+                                   : uiState.autoFontSizePx);
         ImGui::NewFrame();
 
         ImGuiIO &io = ImGui::GetIO();

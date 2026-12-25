@@ -49,14 +49,45 @@ void HandleEdit(AppContext &ctx, EditEvent event, const char *label,
     });
 }
 
-void HandleNameEdit(AppContext &ctx, EditEvent event, const char *label,
-                    const std::string &name, std::function<void()> apply)
+static void HandleNameEdit(AppContext &ctx, EditEvent event, const char *label,
+                           const std::string &name, std::function<void()> apply)
 {
     // An empty name is never stored; leaving it empty brings the old one back.
     if (event == EditEvent::Finished && name.empty())
         Later([&ctx] { RevertTyping(ctx); });
     else if (event == EditEvent::Cancelled || !name.empty())
         HandleEdit(ctx, event, label, std::move(apply));
+}
+
+void HandleSetlistRename(AppContext &ctx, EditEvent event, int index,
+                         const std::string &name)
+{
+    HandleNameEdit(ctx, event, "Rename setlist", name, [&ctx, index, name] {
+        ctx.setlists.GetSetlist(static_cast<size_t>(index))->SetName(name);
+    });
+}
+
+void HandleSongRename(AppContext &ctx, EditEvent event, int setlistIndex,
+                      int itemIndex, const std::string &name)
+{
+    HandleNameEdit(ctx, event, "Rename song", name,
+                   [&ctx, setlistIndex, itemIndex, name] {
+                       ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex))
+                           ->GetItemsMut()[static_cast<size_t>(itemIndex)]
+                           .name = name;
+                   });
+}
+
+void BeginPane(const char *id, ImVec2 pos, ImVec2 size, const ImVec4 &background,
+               ImGuiWindowFlags flags)
+{
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, background);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin(id, nullptr, flags);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 }
 
 // =============================================================================
@@ -72,7 +103,7 @@ static Layout ComputeLayout(const AppContext &ctx, const ImGuiViewport *viewport
 
     // Before a folder is chosen, the only thing to show is that choice.
     l.firstRun = !ctx.library.IsLoaded() && !ctx.viewer.IsLoaded() &&
-                          ctx.setlists.GetSetlistCount() == 0;
+                 ctx.setlists.GetSetlistCount() == 0;
     if (ui.panelVisible && !l.firstRun)
         l.panelW = std::clamp(l.size.x * ui.panelWidthRatio, Ui(300.0f),
                               (std::max)(Ui(300.0f), l.size.x * 0.45f));
@@ -152,15 +183,8 @@ static void RemoveFocusedSong(AppContext &ctx)
     const Setlist *setlist = OpenedSetlist(ctx, &index);
     if (!setlist || !ui.panelVisible || ui.panelView != PanelView::Setlist)
         return;
-    const auto &items = setlist->GetItems();
-    for (size_t i = 0; i < items.size(); i++)
-    {
-        if (items[i].id == ui.focusedItemId)
-        {
-            RemoveSong(ctx, index, static_cast<int>(i));
-            return;
-        }
-    }
+    // Does nothing when the song isn't in this setlist.
+    RemoveSong(ctx, index, setlist->FindItemById(ui.focusedItemId));
 }
 
 static void HandleGlobalShortcuts(AppContext &ctx)

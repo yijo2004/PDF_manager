@@ -10,25 +10,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    // Case-insensitive string comparison for extension check
-    bool EndsWithPdf(const std::string &filename)
-    {
-        if (filename.size() < 4)
-            return false;
-
-        std::string ext = filename.substr(filename.size() - 4);
-        for (char &c : ext)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-
-        return ext == ".pdf";
-    }
-
-    // Extract filename from path
-    std::string GetFilename(const fs::path &path)
-    {
-        return PathToUtf8(path.filename());
-    }
-
     bool CaseInsensitiveFilenameLess(const PdfEntry &left,
                                      const PdfEntry &right)
     {
@@ -108,8 +89,8 @@ void PdfLibrary::ScanFolder()
         {
             if (entry.is_regular_file())
             {
-                std::string filename = GetFilename(entry.path());
-                if (EndsWithPdf(filename))
+                std::string filename = PathToUtf8(entry.path().filename());
+                if (HasPdfExtension(filename))
                 {
                     std::string fullPath = PathToUtf8(entry.path());
                     m_files.emplace_back(filename, fullPath);

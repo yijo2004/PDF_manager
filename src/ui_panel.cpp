@@ -45,19 +45,6 @@ void DragSource(const char *type, int index, const std::string &name)
 // Menus
 // =============================================================================
 
-static void ClearSongs(AppContext &ctx, int index)
-{
-    const Setlist *setlist = ctx.setlists.GetSetlist(static_cast<size_t>(index));
-    if (!setlist)
-        return;
-    const std::string label = "Cleared " + setlist->GetName();
-    const SetlistItem *active = ctx.setlists.GetActiveItem();
-    ctx.ui.removedCurrentId =
-        active && ctx.setlists.GetActiveSetlistIndex() == index ? active->id : 0;
-    ctx.setlists.ClearSetlist(static_cast<size_t>(index));
-    CommitEdit(ctx, label, true);
-}
-
 void DrawSetlistActions(AppContext &ctx, int index)
 {
     const Setlist *setlist = ctx.setlists.GetSetlist(static_cast<size_t>(index));
@@ -71,22 +58,17 @@ void DrawSetlistActions(AppContext &ctx, int index)
     if (ImGui::BeginMenu("Move to folder"))
     {
         const auto move = [&](const std::string &folder) {
-            Later([&ctx, index, folder] {
-                if (ctx.setlists.MoveSetlistToFolder(static_cast<size_t>(index),
-                                                     folder))
-                    CommitEdit(ctx, "Move setlist");
-            });
+            Later([&ctx, index, folder] { MoveSetlist(ctx, index, folder); });
         };
         const std::string &current = setlist->GetFolder();
-        if (ImGui::MenuItem("No folder", nullptr, current.empty()) &&
-            !current.empty())
+        if (ImGui::MenuItem("No folder", nullptr, current.empty()))
             move("");
         const auto &folders = ctx.setlists.GetFolders();
         for (size_t i = 0; i < folders.size(); i++)
         {
             ImGui::PushID(static_cast<int>(i));
-            const bool here = folders[i].name == current;
-            if (ImGui::MenuItem(folders[i].name.c_str(), nullptr, here) && !here)
+            if (ImGui::MenuItem(folders[i].name.c_str(), nullptr,
+                                folders[i].name == current))
                 move(folders[i].name);
             ImGui::PopID();
         }
@@ -98,10 +80,8 @@ void DrawSetlistActions(AppContext &ctx, int index)
     if (ImGui::MenuItem("Remove all songs", nullptr, false,
                         setlist->GetItemCount() > 0))
         Later([&ctx, index] { ClearSongs(ctx, index); });
-    ImGui::PushStyleColor(ImGuiCol_Text, Theme::Danger);
-    if (ImGui::MenuItem("Delete setlist"))
+    if (DangerMenuItem("Delete setlist"))
         Later([&ctx, index] { DeleteSetlist(ctx, index); });
-    ImGui::PopStyleColor();
 }
 
 /** New setlists go in the folder on screen. */
@@ -190,12 +170,16 @@ void DrawBackLink(AppContext &ctx, const std::string &text, Icon icon)
     PopText();
 }
 
-bool DrawSaveStatus(AppContext &ctx, float width)
+static bool SaveStatusVisible(const AppUiState &ui)
+{
+    return ui.saveFailed || (ui.setlistsDirty && !ui.autoSaveSetlists);
+}
+
+void DrawSaveStatus(AppContext &ctx, float width)
 {
     const AppUiState &ui = ctx.ui;
-    const bool unsaved = ui.setlistsDirty && !ui.autoSaveSetlists;
-    if (!ui.saveFailed && !unsaved)
-        return false;
+    if (!SaveStatusVisible(ui))
+        return;
 
     const char *action = ui.saveFailed ? "Try again" : "Save";
     const float actionW = ImGui::CalcTextSize(action).x + 12.0f;
@@ -209,7 +193,6 @@ bool DrawSaveStatus(AppContext &ctx, float width)
     ImGui::SetCursorScreenPos(ImVec2(pos.x + width - actionW + 6.0f, pos.y));
     if (TextButton(action, Theme::Text))
         SaveSetlistsNow(ctx);
-    return true;
 }
 
 static bool UndoMessageVisible(const AppUiState &ui)
@@ -288,17 +271,13 @@ void RenderPanel(AppContext &ctx, const Layout &l)
     if (l.panelW <= 0.0f)
         return;
 
-    ImGui::SetNextWindowPos(l.origin);
-    ImGui::SetNextWindowSize(ImVec2(l.panelW, l.size.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##Panel", nullptr, kPaneFlags);
-    ImGui::PopStyleVar();
+    BeginPane("##Panel", l.origin, ImVec2(l.panelW, l.size.y), Theme::Panel);
 
     const float line = ImGui::GetFrameHeightWithSpacing();
     float footerH = Ui(ui.panelView == PanelView::Home ? 12.0f : 76.0f);
     if (UndoMessageVisible(ui))
         footerH += line;
-    if (ui.saveFailed || (ui.setlistsDirty && !ui.autoSaveSetlists))
+    if (SaveStatusVisible(ui))
         footerH += line;
 
     switch (ui.panelView)

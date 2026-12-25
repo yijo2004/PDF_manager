@@ -74,14 +74,6 @@ void DrawPageSurface(PdfViewer &viewer, FitMode fitMode, ImVec2 size,
     ImGui::EndChild();
 }
 
-void DrawCenteredText(ImDrawList *dl, ImVec2 center, const char *text,
-                      ImU32 color)
-{
-    const ImVec2 ts = ImGui::CalcTextSize(text);
-    dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f), color,
-                text);
-}
-
 void DrawEmptyCanvas(AppContext &ctx, ImVec2 pos, ImVec2 size)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -193,13 +185,8 @@ void RenderToolbar(AppContext &ctx, const Layout &l)
     if (l.barH <= 0.0f || w < 40.0f)
         return;
 
-    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.origin.y));
-    ImGui::SetNextWindowSize(ImVec2(w, l.barH));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Toolbar);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##Toolbar", nullptr, kPaneFlags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##Toolbar", ImVec2(l.StripX(), l.origin.y), ImVec2(w, l.barH),
+              Theme::Toolbar);
 
     const float size = Ui(34.0f);
     const float pad = Ui(16.0f);
@@ -374,13 +361,7 @@ void RenderCanvas(AppContext &ctx, const Layout &l)
         return;
 
     const ImVec2 pos(l.CanvasX(), l.CanvasY());
-    ImGui::SetNextWindowPos(pos);
-    ImGui::SetNextWindowSize(ImVec2(w, h));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Canvas);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##Canvas", nullptr, kPaneFlags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##Canvas", pos, ImVec2(w, h), Theme::Canvas);
 
     if (ui.panelView == PanelView::Home && !l.firstRun)
         DrawSetlists(ctx);
@@ -403,15 +384,10 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
     if (l.stripW <= 0.0f || !viewer.IsLoaded() || l.size.y < 80.0f)
         return;
 
-    ImGui::SetNextWindowPos(ImVec2(l.StripX(), l.CanvasY()));
-    ImGui::SetNextWindowSize(ImVec2(l.stripW, l.CanvasH()));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::AddPanel);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##PageStrip", nullptr,
-                 kPaneFlags & ~ImGuiWindowFlags_NoScrollbar &
-                     ~ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##PageStrip", ImVec2(l.StripX(), l.CanvasY()),
+              ImVec2(l.stripW, l.CanvasH()), Theme::AddPanel,
+              kPaneFlags & ~ImGuiWindowFlags_NoScrollbar &
+                  ~ImGuiWindowFlags_NoScrollWithMouse);
 
     viewer.UpdateThumbnails(2);
 
@@ -460,7 +436,7 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
             label.c_str(),
             ImGui::GetColorU32(p == current ? Theme::Text : Theme::TextDim));
         PopText();
-        ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+        EndRow(row);
         ImGui::PopID();
     }
     ImGui::Dummy(ImVec2(1.0f, 1.0f));

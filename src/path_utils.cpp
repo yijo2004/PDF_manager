@@ -1,5 +1,8 @@
 #include "path_utils.h"
 
+#include <cctype>
+#include <cstdlib>
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -139,4 +142,38 @@ std::string ExecutableSiblingPath(const std::string &filename)
 #else
     return filename;
 #endif
+}
+
+std::string UserDataPath(const std::string &filename)
+{
+#ifdef __APPLE__
+    // macOS application bundles are not a writable data location. Keep user
+    // data in the standard per-user Application Support directory instead.
+    if (const char *home = std::getenv("HOME"))
+    {
+        try
+        {
+            const std::filesystem::path dataDirectory =
+                std::filesystem::path(home) / "Library" /
+                "Application Support" / "PDF Manager";
+            std::filesystem::create_directories(dataDirectory);
+            return PathToUtf8(dataDirectory / filename);
+        }
+        catch (const std::filesystem::filesystem_error &)
+        {
+            // Fall through to the existing working-directory behavior.
+        }
+    }
+#endif
+    return ExecutableSiblingPath(filename);
+}
+
+bool HasPdfExtension(const std::string &filename)
+{
+    if (filename.size() < 4)
+        return false;
+    std::string extension = filename.substr(filename.size() - 4);
+    for (char &c : extension)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return extension == ".pdf";
 }

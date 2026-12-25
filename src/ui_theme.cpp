@@ -147,6 +147,14 @@ bool TextClipped(ImDrawList *dl, ImVec2 pos, float maxWidth, ImU32 color,
     return fitted != text;
 }
 
+void DrawCenteredText(ImDrawList *dl, ImVec2 center, const char *text,
+                      ImU32 color)
+{
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    dl->AddText(ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f), color,
+                text);
+}
+
 // -----------------------------------------------------------------------------
 // Buttons
 // -----------------------------------------------------------------------------
@@ -379,30 +387,77 @@ void SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
 }
 
 // -----------------------------------------------------------------------------
-// std::string text inputs
+// Text inputs
 // -----------------------------------------------------------------------------
 
 namespace
 {
-int StdStringResizeCallback(ImGuiInputTextCallbackData *data)
+/** A std::string being typed in, and what may be typed. */
+struct TextInput
 {
+    std::string *text;
+    FieldKind kind = FieldKind::Text;
+    size_t maxBytes = 0;
+};
+
+int TextInputCallback(ImGuiInputTextCallbackData *data)
+{
+    const auto *input = static_cast<TextInput *>(data->UserData);
     if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
     {
-        auto *str = static_cast<std::string *>(data->UserData);
-        str->resize(static_cast<size_t>(data->BufTextLen));
-        data->Buf = str->data();
+        input->text->resize(static_cast<size_t>(data->BufTextLen));
+        data->Buf = input->text->data();
+    }
+    else if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
+    {
+        return data->EventChar < '0' || data->EventChar > '9' ? 1 : 0;
+    }
+    else if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit &&
+             data->BufTextLen > static_cast<int>(input->maxBytes))
+    {
+        // Cut between characters, not inside one.
+        int end = static_cast<int>(input->maxBytes);
+        while (end > 0 && (static_cast<unsigned char>(data->Buf[end]) & 0xC0) == 0x80)
+            end--;
+        data->DeleteChars(end, data->BufTextLen - end);
     }
     return 0;
 }
-} // namespace
 
-static bool InputTextStd(const char *label, std::string &value,
-                  ImGuiInputTextFlags flags)
+/** Draw the input. A height is needed for Multiline only. */
+bool DrawTextInput(const char *id, TextInput input, const ImVec4 &border,
+                   ImVec2 size)
 {
-    flags |= ImGuiInputTextFlags_CallbackResize;
-    return ImGui::InputText(label, value.data(), value.capacity() + 1, flags,
-                            StdStringResizeCallback, &value);
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
+    if (input.kind == FieldKind::Number)
+        flags |= ImGuiInputTextFlags_CallbackCharFilter;
+    if (input.maxBytes > 0)
+        flags |= ImGuiInputTextFlags_CallbackEdit;
+
+    ImGui::PushStyleColor(ImGuiCol_Border, border);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::NotesBg);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::NotesBg);
+    std::string &text = *input.text;
+    bool changed = false;
+    if (input.kind == FieldKind::Multiline)
+    {
+        changed = ImGui::InputTextMultiline(
+            id, text.data(), text.capacity() + 1, size,
+            flags | ImGuiInputTextFlags_WordWrap, TextInputCallback, &input);
+    }
+    else
+    {
+        ImGui::SetNextItemWidth(size.x);
+        changed = ImGui::InputText(id, text.data(), text.capacity() + 1,
+                                   flags | ImGuiInputTextFlags_AutoSelectAll,
+                                   TextInputCallback, &input);
+    }
+    ImGui::PopStyleColor(5);
+    return changed;
 }
+} // namespace
 
 // -----------------------------------------------------------------------------
 // Editable text
@@ -496,23 +551,16 @@ EditEvent EditableText(const char *id, std::string &text,
     g_edit.lastFrame = ImGui::GetFrameCount();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, pad);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_Border, Theme::Outline);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::NotesBg);
     ImGui::SetCursorScreenPos(ImVec2(pos.x - pad.x, pos.y - pad.y));
-    const float width = options.width + pad.x * 2.0f;
     if (g_edit.focus)
     {
         ImGui::SetKeyboardFocusHere();
         g_edit.focus = false;
     }
-    ImGui::SetNextItemWidth(width);
     const bool changed =
-        InputTextStd(id, g_edit.buffer, ImGuiInputTextFlags_AutoSelectAll);
+        DrawTextInput(id, {&g_edit.buffer}, Theme::Outline,
+                      ImVec2(options.width + pad.x * 2.0f, 0.0f));
     const bool active = ImGui::IsItemActive();
-    ImGui::PopStyleColor(5);
     ImGui::PopStyleVar(2);
 
     if (!active && g_edit.wasActive)
@@ -540,40 +588,6 @@ EditEvent EditableText(const char *id, std::string &text,
 // Fields
 // -----------------------------------------------------------------------------
 
-namespace
-{
-struct FieldInput
-{
-    std::string *text;
-    FieldKind kind;
-    size_t maxBytes;
-};
-
-int FieldCallback(ImGuiInputTextCallbackData *data)
-{
-    const auto *input = static_cast<FieldInput *>(data->UserData);
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
-    {
-        input->text->resize(static_cast<size_t>(data->BufTextLen));
-        data->Buf = input->text->data();
-    }
-    else if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
-    {
-        return data->EventChar < '0' || data->EventChar > '9' ? 1 : 0;
-    }
-    else if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit &&
-             data->BufTextLen > static_cast<int>(input->maxBytes))
-    {
-        // Cut between characters, not inside one.
-        int end = static_cast<int>(input->maxBytes);
-        while (end > 0 && (static_cast<unsigned char>(data->Buf[end]) & 0xC0) == 0x80)
-            end--;
-        data->DeleteChars(end, data->BufTextLen - end);
-    }
-    return 0;
-}
-} // namespace
-
 void DrawFieldBox(const char *id, ImVec2 size)
 {
     const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -598,49 +612,23 @@ EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
     std::string idle = text;
     std::string &buffer = ours ? g_field.buffer : idle;
 
-    FieldInput input{&buffer, kind, maxBytes};
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
-    if (kind == FieldKind::Number)
-        flags |= ImGuiInputTextFlags_CallbackCharFilter;
-    if (maxBytes > 0)
-        flags |= ImGuiInputTextFlags_CallbackEdit;
-
     const bool typing = ImGui::GetActiveID() == key;
+    ImVec2 padding = ImGui::GetStyle().FramePadding;
+    if (kind != FieldKind::Multiline)
+        padding.y = (size.y - ImGui::GetFontSize()) * 0.5f;
+    // Numbers sit in the middle, between their buttons.
+    if (kind == FieldKind::Number)
+        padding.x = (std::max)(
+            2.0f, (size.x - ImGui::CalcTextSize(buffer.c_str()).x) * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, padding);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, boxed ? 1.0f : 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_Border,
-                          typing ? Theme::Text : Theme::FieldBorder);
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Theme::NotesBg);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Theme::NotesBg);
-    bool changed = false;
-    if (kind == FieldKind::Multiline)
-    {
-        changed = ImGui::InputTextMultiline(
-            id, buffer.data(), buffer.capacity() + 1, size,
-            flags | ImGuiInputTextFlags_WordWrap, FieldCallback, &input);
-    }
-    else
-    {
-        const float padY = (size.y - ImGui::GetFontSize()) * 0.5f;
-        // Numbers sit in the middle, between their buttons.
-        const float padX =
-            kind == FieldKind::Number
-                ? (std::max)(2.0f, (size.x - ImGui::CalcTextSize(buffer.c_str()).x) *
-                                       0.5f)
-                : ImGui::GetStyle().FramePadding.x;
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
-        ImGui::SetNextItemWidth(size.x);
-        changed = ImGui::InputText(id, buffer.data(), buffer.capacity() + 1,
-                                   flags | ImGuiInputTextFlags_AutoSelectAll,
-                                   FieldCallback, &input);
-        ImGui::PopStyleVar();
-    }
+    const bool changed =
+        DrawTextInput(id, {&buffer, kind, maxBytes},
+                      typing ? Theme::Text : Theme::FieldBorder, size);
     // Ask before anything else becomes the last item.
     const bool ended = ImGui::IsItemDeactivated();
     const bool active = ImGui::IsItemActive();
-    ImGui::PopStyleColor(5);
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
 
     if (!ours && active && !ended)
     {
@@ -720,4 +708,24 @@ bool RowText(const ListRowState &row, float x, float width, const char *text,
                row.min.y + (row.height - ImGui::GetFontSize()) * 0.5f),
         U32(color), fitted.c_str());
     return fitted != text;
+}
+
+void EndRow(const ListRowState &row)
+{
+    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+}
+
+bool BeginRowMenu(const ListRowState &row, const char *id)
+{
+    if (row.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+        ImGui::OpenPopup(id);
+    return ImGui::BeginPopup(id);
+}
+
+bool DangerMenuItem(const char *label, const char *shortcut)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, Theme::Danger);
+    const bool chosen = ImGui::MenuItem(label, shortcut);
+    ImGui::PopStyleColor();
+    return chosen;
 }

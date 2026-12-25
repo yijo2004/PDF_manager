@@ -32,9 +32,7 @@ void DrawHeader(AppContext &ctx, const Setlist &setlist, int index)
     PushText(TextStyle::SetlistName);
     const EditEvent event = EditableText("##setlistName", name, options);
     PopText();
-    HandleNameEdit(ctx, event, "Rename setlist", name, [&ctx, index, name] {
-        ctx.setlists.GetSetlist(static_cast<size_t>(index))->SetName(name);
-    });
+    HandleSetlistRename(ctx, event, index, name);
 
     ImGui::SetCursorPos(ImVec2(pad, Ui(78.0f)));
     PushText(TextStyle::Secondary);
@@ -45,16 +43,11 @@ void DrawHeader(AppContext &ctx, const Setlist &setlist, int index)
 void SongMenu(AppContext &ctx, const ListRowState &row, int setlistIndex,
               int itemIndex, int itemCount, uint64_t id)
 {
-    if (row.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
-        ImGui::OpenPopup("##songMenu");
-    if (!ImGui::BeginPopup("##songMenu"))
+    if (!BeginRowMenu(row, "##songMenu"))
         return;
     const auto moveTo = [&](int target) {
         Later([&ctx, setlistIndex, itemIndex, target] {
-            if (ctx.setlists.MoveItem(static_cast<size_t>(setlistIndex),
-                                      static_cast<size_t>(itemIndex),
-                                      static_cast<size_t>(target)))
-                CommitEdit(ctx, "Move song");
+            MoveSong(ctx, setlistIndex, itemIndex, target);
         });
     };
     if (ImGui::MenuItem("Rename"))
@@ -64,12 +57,10 @@ void SongMenu(AppContext &ctx, const ListRowState &row, int setlistIndex,
     if (ImGui::MenuItem("Move to bottom", nullptr, false,
                         itemIndex < itemCount - 1))
         moveTo(itemCount - 1);
-    ImGui::PushStyleColor(ImGuiCol_Text, Theme::Danger);
-    if (ImGui::MenuItem("Remove", "Delete"))
+    if (DangerMenuItem("Remove", "Delete"))
         Later([&ctx, setlistIndex, itemIndex] {
             RemoveSong(ctx, setlistIndex, itemIndex);
         });
-    ImGui::PopStyleColor();
     ImGui::EndPopup();
 }
 
@@ -146,12 +137,7 @@ void DrawSong(AppContext &ctx, const Setlist &setlist, int setlistIndex,
     ImGui::SetCursorScreenPos(ImVec2(row.min.x + columns.name, textY));
     const EditEvent nameEvent = EditableText("##name", name, options);
     PopText();
-    HandleNameEdit(ctx, nameEvent, "Rename song", name,
-                   [&ctx, setlistIndex, itemIndex, name] {
-                       ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex))
-                           ->GetItemsMut()[static_cast<size_t>(itemIndex)]
-                           .name = name;
-                   });
+    HandleSongRename(ctx, nameEvent, setlistIndex, itemIndex, name);
 
     if (!missing)
     {
@@ -170,7 +156,7 @@ void DrawSong(AppContext &ctx, const Setlist &setlist, int setlistIndex,
 
     SongMenu(ctx, row, setlistIndex, itemIndex,
              static_cast<int>(setlist.GetItemCount()), item.id);
-    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+    EndRow(row);
     ImGui::PopID();
 }
 
@@ -210,13 +196,12 @@ void HandleDrop(AppContext &ctx, int setlistIndex,
     if (const ImGuiPayload *song =
             ImGui::AcceptDragDropPayload(kDragSetlistSong, flags))
     {
-        const auto from = static_cast<size_t>(*static_cast<const int *>(song->Data));
-        const size_t to = position > from ? position - 1 : position;
+        const int from = *static_cast<const int *>(song->Data);
+        const int below = static_cast<int>(position);
+        const int to = below > from ? below - 1 : below;
         if (to != from)
             Later([&ctx, setlistIndex, from, to] {
-                if (ctx.setlists.MoveItem(static_cast<size_t>(setlistIndex), from,
-                                          to))
-                    CommitEdit(ctx, "Move song");
+                MoveSong(ctx, setlistIndex, from, to);
             });
     }
     if (const ImGuiPayload *chart =

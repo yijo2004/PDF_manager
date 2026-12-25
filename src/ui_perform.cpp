@@ -51,11 +51,10 @@ void DrawPages(const PdfViewer &viewer, ImVec2 pos, ImVec2 size, float gap)
         }
         else
         {
-            const char *text = "This page can't be displayed.";
-            const ImVec2 ts = ImGui::CalcTextSize(text);
-            dl->AddText(ImVec2(x + (widths[i] - ts.x) * 0.5f,
-                               pos.y + (size.y - ts.y) * 0.5f),
-                        ImGui::GetColorU32(Theme::TextDim), text);
+            DrawCenteredText(
+                dl, ImVec2(x + widths[i] * 0.5f, pos.y + size.y * 0.5f),
+                "This page can't be displayed.",
+                ImGui::GetColorU32(Theme::TextDim));
         }
         x += widths[i] + gap;
     }
@@ -190,13 +189,7 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     if (!pointerActive)
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 
-    ImGui::SetNextWindowPos(pos);
-    ImGui::SetNextWindowSize(size);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##Perform", nullptr, kPerformFlags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##Perform", pos, size, ImVec4(0, 0, 0, 1), kPerformFlags);
 
     DrawPages(viewer, pagesPos, pagesSize, gap);
     ImGui::SetCursorScreenPos(pos);

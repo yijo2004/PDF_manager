@@ -127,11 +127,9 @@ void InitImGui(GLFWwindow *window, const char *glslVersion)
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr; // layout is fixed; no imgui.ini needed
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 #ifndef __APPLE__
     // Detached ImGui platform windows can deadlock GLFW/Cocoa while the main
-    // window is entering or leaving native macOS fullscreen. Docking inside
-    // the main window remains available on macOS.
+    // window is entering or leaving native macOS fullscreen.
     io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 #endif
 
@@ -171,12 +169,6 @@ int ChooseAutoAppFontSizePx(GLFWwindow *window)
     if (displayH < 2160)
         return 26;
     return 30;
-}
-
-void ApplyAppFontSize(GLFWwindow *window, bool manualMode, int fontSizePx)
-{
-    ImGui::GetStyle().FontSizeBase = static_cast<float>(
-        manualMode ? fontSizePx : ChooseAutoAppFontSizePx(window));
 }
 
 void Shutdown(GLFWwindow *window)

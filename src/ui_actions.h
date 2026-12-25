@@ -54,7 +54,12 @@ void DuplicateSetlist(AppContext &ctx, int index);
 void DeleteSetlist(AppContext &ctx, int index);
 /** Create a folder, optionally move a setlist into it, and start naming it. */
 void CreateFolderAndRename(AppContext &ctx, int setlistToMove = -1);
+/** Remove every song from a setlist. */
+void ClearSongs(AppContext &ctx, int index);
+/** Put a setlist in a folder, or in none if the name is empty. */
+void MoveSetlist(AppContext &ctx, int index, const std::string &folder);
 void DeleteFolder(AppContext &ctx, const std::string &name);
+void MoveSong(AppContext &ctx, int setlistIndex, int from, int to);
 void RemoveSong(AppContext &ctx, int setlistIndex, int itemIndex);
 /** Show or hide the left panel. Hiding it also closes Add songs. */
 void TogglePanel(AppContext &ctx);

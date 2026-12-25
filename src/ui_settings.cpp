@@ -1,9 +1,8 @@
 #include "ui_state.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "imgui.h"
@@ -13,48 +12,27 @@
 
 static const int FONT_SIZE_OPTIONS[] = {18, 20, 22, 24, 26, 30};
 
-static std::string UiSettingsPath()
-{
-#ifdef __APPLE__
-    if (const char *home = std::getenv("HOME"))
-    {
-        try
-        {
-            const std::filesystem::path dataDirectory =
-                std::filesystem::path(home) / "Library" /
-                "Application Support" / "PDF Manager";
-            std::filesystem::create_directories(dataDirectory);
-            return PathToUtf8(dataDirectory / "ui_settings.dat");
-        }
-        catch (const std::filesystem::filesystem_error &)
-        {
-        }
-    }
-#endif
-    return ExecutableSiblingPath("ui_settings.dat");
-}
+static std::string UiSettingsPath() { return UserDataPath("ui_settings.dat"); }
 
-static bool IsFontSizeOption(int sizePx)
-{
-    for (int option : FONT_SIZE_OPTIONS)
-    {
-        if (option == sizePx)
-            return true;
-    }
-    return false;
-}
-
-static int ParseFontSize(const std::string &value, int fallback)
+static int ParseInt(const std::string &value, int fallback)
 {
     try
     {
-        int parsed = std::stoi(value);
-        return IsFontSizeOption(parsed) ? parsed : fallback;
+        return std::stoi(value);
     }
     catch (...)
     {
         return fallback;
     }
+}
+
+static int ParseFontSize(const std::string &value, int fallback)
+{
+    const int size = ParseInt(value, fallback);
+    const bool known = std::find(std::begin(FONT_SIZE_OPTIONS),
+                                 std::end(FONT_SIZE_OPTIONS),
+                                 size) != std::end(FONT_SIZE_OPTIONS);
+    return known ? size : fallback;
 }
 
 static bool RenderFontSizeCombo(AppUiState &uiState)
@@ -218,27 +196,9 @@ void LoadUiSettings(AppUiState &uiState)
         else if (key == "lastLibraryPath")
             uiState.lastLibraryPath = LegacyTextToUtf8(value);
         else if (key == "lastSetlistIndex")
-        {
-            try
-            {
-                uiState.lastSetlistIndex = std::stoi(value);
-            }
-            catch (...)
-            {
-                uiState.lastSetlistIndex = -1;
-            }
-        }
+            uiState.lastSetlistIndex = ParseInt(value, -1);
         else if (key == "lastItemIndex")
-        {
-            try
-            {
-                uiState.lastItemIndex = (std::max)(0, std::stoi(value));
-            }
-            catch (...)
-            {
-                uiState.lastItemIndex = 0;
-            }
-        }
+            uiState.lastItemIndex = (std::max)(0, ParseInt(value, 0));
         else if (key == "lastSetlistName")
             uiState.lastSetlistName = LegacyTextToUtf8(value);
     }
@@ -252,17 +212,15 @@ void SaveUiSettings(const AppUiState &uiState)
         return;
 
     out << "PDF_MANAGER_UI_V1\n";
-    out << "sidebarVisible=" << (uiState.panelVisible ? 1 : 0) << "\n";
-    out << "songDetails=" << (uiState.showDetails ? 1 : 0) << "\n";
-    out << "pageStrip=" << (uiState.showPageStrip ? 1 : 0) << "\n";
-    out << "perfTwoPages=" << (uiState.perfTwoPages ? 1 : 0) << "\n";
-    out << "perfShowNextUp=" << (uiState.perfShowNextUp ? 1 : 0) << "\n";
+    out << "sidebarVisible=" << uiState.panelVisible << "\n";
+    out << "songDetails=" << uiState.showDetails << "\n";
+    out << "pageStrip=" << uiState.showPageStrip << "\n";
+    out << "perfTwoPages=" << uiState.perfTwoPages << "\n";
+    out << "perfShowNextUp=" << uiState.perfShowNextUp << "\n";
     out << "fitMode=" << (uiState.fitMode == FitMode::Width ? "width" : "page")
         << "\n";
-    out << "autoSaveSetlists=" << (uiState.autoSaveSetlists ? 1 : 0)
-        << "\n";
-    out << "restoreLastSession=" << (uiState.restoreLastSession ? 1 : 0)
-        << "\n";
+    out << "autoSaveSetlists=" << uiState.autoSaveSetlists << "\n";
+    out << "restoreLastSession=" << uiState.restoreLastSession << "\n";
     out << "fontMode="
         << (uiState.fontMode == AppFontMode::Manual ? "manual" : "auto")
         << "\n";

@@ -62,9 +62,7 @@ void AddToEnd(AppContext &ctx, size_t file)
 
 void AddToSetlistMenu(AppContext &ctx, const ListRowState &row, size_t file)
 {
-    if (row.hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
-        ImGui::OpenPopup("##songMenu");
-    if (!ImGui::BeginPopup("##songMenu"))
+    if (!BeginRowMenu(row, "##songMenu"))
         return;
     if (ImGui::BeginMenu("Add to setlist"))
     {
@@ -143,7 +141,7 @@ void DrawFile(AppContext &ctx, SongListMode mode, ListState &state, int position
         if (row.clicked)
             Later([&ctx, file] { OpenLibraryFile(ctx, file); });
         AddToSetlistMenu(ctx, row, file);
-        ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+        EndRow(row);
         ImGui::PopID();
         return;
     }
@@ -175,7 +173,7 @@ void DrawFile(AppContext &ctx, SongListMode mode, ListState &state, int position
         state.highlight = position;
     if (row.clicked)
         Later([&ctx, file] { PreviewSong(ctx, file); });
-    ImGui::SetCursorScreenPos(ImVec2(row.min.x, row.Bottom()));
+    EndRow(row);
     ImGui::PopID();
 }
 
@@ -326,13 +324,8 @@ void RenderAddSongs(AppContext &ctx, const Layout &l)
         wasOpen = true;
     }
 
-    ImGui::SetNextWindowPos(ImVec2(l.AddSongsX(), l.origin.y));
-    ImGui::SetNextWindowSize(ImVec2(l.addSongsW, l.size.y));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::AddPanel);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##AddSongs", nullptr, kPaneFlags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##AddSongs", ImVec2(l.AddSongsX(), l.origin.y),
+              ImVec2(l.addSongsW, l.size.y), Theme::AddPanel);
     // Delete and Backspace belong to the setlist only until a click in here.
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left))

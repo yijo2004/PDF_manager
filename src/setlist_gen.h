@@ -8,21 +8,7 @@
 
 #include "document_viewer.h"
 
-/**
- * @brief Represents a single PDF file entry within a setlist.
- */
-struct SetlistItem
-{
-    std::string name;
-    std::string fullPath;
-    std::string notes;
-    std::string key;
-    int bpm = 0;
-    /** Tells copies of a song apart while the app runs. Not saved. */
-    uint64_t id = 0;
-};
-
-/** What the app remembers about a chart, whichever setlist it is in. */
+/** Key, tempo and notes. Also remembered for a chart outside any setlist. */
 struct SongDetails
 {
     std::string key;
@@ -30,6 +16,22 @@ struct SongDetails
     std::string notes;
 
     bool IsEmpty() const { return key.empty() && bpm == 0 && notes.empty(); }
+};
+
+/**
+ * @brief Represents a single PDF file entry within a setlist.
+ */
+struct SetlistItem : SongDetails
+{
+    std::string name;
+    std::string fullPath;
+    /** Tells copies of a song apart while the app runs. Not saved. */
+    uint64_t id = 0;
+
+    void SetDetails(const SongDetails &details)
+    {
+        static_cast<SongDetails &>(*this) = details;
+    }
 };
 
 /**
@@ -51,6 +53,8 @@ public:
     const std::vector<SetlistItem> &GetItems() const { return m_items; }
     std::vector<SetlistItem> &GetItemsMut() { return m_items; }
     size_t GetItemCount() const { return m_items.size(); }
+    /** Index of the item with this id, or -1. */
+    int FindItemById(uint64_t id) const;
     /** Identifies this setlist while the app runs. Not saved. */
     uint64_t GetId() const { return m_id; }
     /** Give a copied setlist and its songs identities of their own. */
@@ -138,6 +142,8 @@ public:
 
     // --- Folders ---
     const std::vector<SetlistFolder> &GetFolders() const { return m_folders; }
+    /** Index of the folder with this name, or -1. */
+    int FindFolder(const std::string &name) const;
     /** Create a folder; the name is made unique. Returns its index. */
     int CreateFolder(const std::string &name);
     bool RenameFolder(size_t index, const std::string &name);

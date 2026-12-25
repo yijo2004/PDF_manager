@@ -62,13 +62,8 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
     const int setlistIndex = ctx.setlists.GetActiveSetlistIndex();
     const int itemIndex = ctx.setlists.GetActiveItemIndex();
 
-    ImGui::SetNextWindowPos(ImVec2(l.DetailsX(), l.origin.y));
-    ImGui::SetNextWindowSize(ImVec2(l.detailsW, l.size.y));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::Toolbar);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##Details", nullptr, kPaneFlags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    BeginPane("##Details", ImVec2(l.DetailsX(), l.origin.y),
+              ImVec2(l.detailsW, l.size.y), Theme::Toolbar);
     // Each song has its own fields, so typing can't carry over to the next.
     ImGui::PushID(static_cast<int>(item.id));
 
@@ -90,12 +85,7 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
     ImGui::SetCursorPos(ImVec2(pad, y));
     std::string name = DisplayName(item.name);
     const EditEvent nameEvent = InputField("##name", name, ImVec2(inner, fieldH));
-    HandleNameEdit(ctx, nameEvent, "Rename song", name,
-                   [&ctx, setlistIndex, itemIndex, name] {
-                       ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex))
-                           ->GetItemsMut()[static_cast<size_t>(itemIndex)]
-                           .name = name;
-                   });
+    HandleSongRename(ctx, nameEvent, setlistIndex, itemIndex, name);
     y += fieldH + gap;
 
     // Key: type any, or pick a common one
