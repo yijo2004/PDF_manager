@@ -83,6 +83,8 @@ struct AppUiState
 
     // Persistence status
     bool setlistsDirty = false;
+    /** Goes up with every change to the setlists. */
+    unsigned int setlistsRevision = 0;
     double setlistsDirtyAt = 0.0;
     bool saveFailed = false;
 

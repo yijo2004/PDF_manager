@@ -161,9 +161,8 @@ the tests on Linux, on every push (`.github/workflows/build.yml`).
   macOS versions.
 - Perform covers the screen with a borderless window on both platforms, for the
   same reason. On macOS it also hides the Dock and menu bar.
-- ImGui panels can dock inside the main window on both platforms. Detached
-  operating-system windows are disabled on macOS and remain available on
-  Windows.
+- On Windows, menus and tooltips can extend past the edge of the main window. On
+  macOS they stay inside it.
 - macOS produces an application bundle named `PDF Manager.app`; Windows
   produces `PdfApp.exe`.
 

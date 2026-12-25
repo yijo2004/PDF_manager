@@ -17,13 +17,14 @@ constexpr double kIdleSeconds = 2.6;
 const ImGuiWindowFlags kPerformFlags =
     (kPaneFlags & ~ImGuiWindowFlags_NoScrollWithMouse) | ImGuiWindowFlags_NoNav;
 
-void DrawPages(const PdfViewer &viewer, ImVec2 pos, ImVec2 size, float gap)
+void DrawPages(PdfViewer &viewer, ImVec2 pos, ImVec2 size, float gap)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     const int count = viewer.GetVisiblePageCount();
     const int first = viewer.GetCurrentPage();
     float widths[2] = {};
     float total = gap * static_cast<float>(count - 1);
+    double scale = 0.0;
     for (int i = 0; i < count; i++)
     {
         const PdfViewer::PageTexture &page = viewer.GetPageTexture(first + i);
@@ -35,7 +36,10 @@ void DrawPages(const PdfViewer &viewer, ImVec2 pos, ImVec2 size, float gap)
                             : 0.77;
         widths[i] = (std::min)(size.x, size.y * static_cast<float>(aspect));
         total += widths[i];
+        if (pageSize.width > 0.0)
+            scale = (std::max)(scale, widths[i] / pageSize.width);
     }
+    viewer.SetRenderScale(scale * ImGui::GetIO().DisplayFramebufferScale.x);
 
     float x = pos.x + (size.x - total) * 0.5f;
     for (int i = 0; i < count; i++)

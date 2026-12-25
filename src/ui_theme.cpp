@@ -465,38 +465,64 @@ bool DrawTextInput(const char *id, TextInput input, const ImVec4 &border,
 
 namespace
 {
-/** Only one text can be edited at a time. */
-struct EditSession
+int g_editEndedFrame = -1;
+
+/** A text being typed. The caller's own text only follows it. */
+struct TypingSession
 {
     ImGuiID id = 0;
     std::string buffer;
-    bool focus = false;
-    bool wasActive = false;
     bool modified = false;
     int lastFrame = 0;
+
+    /** False once its field has not been on screen for a frame. */
+    bool IsCurrent() const
+    {
+        return id != 0 && ImGui::GetFrameCount() <= lastFrame + 1;
+    }
+
+    EditEvent Continue(bool changed, std::string &text)
+    {
+        if (!changed)
+            return EditEvent::None;
+        modified = true;
+        text = buffer;
+        return EditEvent::Changed;
+    }
+
+    /** Call when the field stops being active. */
+    EditEvent End(bool changed, std::string &text)
+    {
+        const bool wasModified = modified || changed;
+        id = 0;
+        g_editEndedFrame = ImGui::GetFrameCount();
+        if (!wasModified)
+            return EditEvent::None;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            return EditEvent::Cancelled;
+        text = buffer;
+        return EditEvent::Finished;
+    }
+};
+
+/** The EditableText being edited. */
+struct EditSession : TypingSession
+{
+    bool focus = false;
+    bool wasActive = false;
 };
 EditSession g_edit;
 
 /** The InputField being typed in. */
-struct FieldSession
-{
-    ImGuiID id = 0;
-    std::string buffer;
-    bool modified = false;
-    int lastFrame = 0;
-};
-FieldSession g_field;
-int g_editEndedFrame = -1;
+TypingSession g_field;
 
 ImVec2 EditPadding() { return ImVec2(Ui(6.0f), Ui(3.0f)); }
 } // namespace
 
 bool IsEditingText()
 {
-    const int frame = ImGui::GetFrameCount();
-    return (g_edit.id != 0 && frame <= g_edit.lastFrame + 1) ||
-           (g_field.id != 0 && frame <= g_field.lastFrame + 1) ||
-           g_editEndedFrame == frame;
+    return g_edit.IsCurrent() || g_field.IsCurrent() ||
+           g_editEndedFrame == ImGui::GetFrameCount();
 }
 
 EditEvent EditableText(const char *id, std::string &text,
@@ -508,7 +534,7 @@ EditEvent EditableText(const char *id, std::string &text,
     ImDrawList *dl = ImGui::GetWindowDrawList();
 
     // Forget an edit whose field has not been on screen.
-    if (g_edit.id == key && ImGui::GetFrameCount() > g_edit.lastFrame + 1)
+    if (g_edit.id == key && !g_edit.IsCurrent())
         g_edit.id = 0;
 
     if (g_edit.id != key)
@@ -564,24 +590,9 @@ EditEvent EditableText(const char *id, std::string &text,
     ImGui::PopStyleVar(2);
 
     if (!active && g_edit.wasActive)
-    {
-        const bool modified = g_edit.modified || changed;
-        const bool cancelled = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-        g_edit.id = 0;
-        g_editEndedFrame = ImGui::GetFrameCount();
-        if (!modified)
-            return EditEvent::None;
-        if (cancelled)
-            return EditEvent::Cancelled;
-        text = g_edit.buffer;
-        return EditEvent::Finished;
-    }
+        return g_edit.End(changed, text);
     g_edit.wasActive = g_edit.wasActive || active;
-    if (!changed)
-        return EditEvent::None;
-    g_edit.modified = true;
-    text = g_edit.buffer;
-    return EditEvent::Changed;
+    return g_edit.Continue(changed, text);
 }
 
 // -----------------------------------------------------------------------------
@@ -602,9 +613,8 @@ EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
                      FieldKind kind, size_t maxBytes, bool boxed)
 {
     const ImGuiID key = ImGui::GetID(id);
-    const int frame = ImGui::GetFrameCount();
-    if (g_field.id == key && frame > g_field.lastFrame + 1)
-        g_field = FieldSession{};
+    if (g_field.id == key && !g_field.IsCurrent())
+        g_field.id = 0;
 
     // What is typed stays in the session: the stored text may be adjusted, and
     // it only changes at the end of the frame.
@@ -632,35 +642,14 @@ EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
 
     if (!ours && active && !ended)
     {
-        g_field = FieldSession{key, buffer, false, frame};
-        if (!changed)
-            return EditEvent::None;
-        g_field.modified = true;
-        text = g_field.buffer;
-        return EditEvent::Changed;
+        g_field = {key, buffer, false, ImGui::GetFrameCount()};
+        return g_field.Continue(changed, text);
     }
     if (!ours)
         return EditEvent::None;
 
-    g_field.lastFrame = frame;
-    g_field.modified = g_field.modified || changed;
-    if (!active)
-    {
-        const bool modified = g_field.modified;
-        const std::string typed = buffer;
-        g_field = FieldSession{};
-        g_editEndedFrame = frame;
-        if (!modified)
-            return EditEvent::None;
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            return EditEvent::Cancelled;
-        text = typed;
-        return EditEvent::Finished;
-    }
-    if (!changed)
-        return EditEvent::None;
-    text = g_field.buffer;
-    return EditEvent::Changed;
+    g_field.lastFrame = ImGui::GetFrameCount();
+    return active ? g_field.Continue(changed, text) : g_field.End(changed, text);
 }
 
 // -----------------------------------------------------------------------------

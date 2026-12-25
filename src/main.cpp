@@ -21,8 +21,10 @@
 #include <string>
 
 #include "app_init.h"
+#include "frame_pacer.h"
 #include "fullscreen.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "pdf_library.h"
@@ -36,7 +38,9 @@
 static void CaptureSessionState(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    ui.lastLibraryPath = ctx.library.IsLoaded() ? ctx.library.GetFolderPath() : "";
+    // Keep the last folder if it isn't there now, e.g. on an unplugged drive.
+    if (ctx.library.IsLoaded())
+        ui.lastLibraryPath = ctx.library.GetFolderPath();
 
     int index = ctx.setlists.GetActiveSetlistIndex();
     ui.lastItemIndex = (std::max)(0, ctx.setlists.GetActiveItemIndex());
@@ -46,6 +50,28 @@ static void CaptureSessionState(AppContext &ctx)
         setlist = OpenedSetlist(ctx, &index);
     ui.lastSetlistIndex = setlist ? index : -1;
     ui.lastSetlistName = setlist ? setlist->GetName() : "";
+}
+
+/** True if the coming frames could look different from the last one. */
+static bool SomethingHappened(GLFWwindow *window, const PdfViewer &viewer)
+{
+    static int lastWidth = 0;
+    static int lastHeight = 0;
+    static unsigned int lastRenderCount = 0;
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    bool happened = width != lastWidth || height != lastHeight ||
+                    viewer.GetRenderCount() != lastRenderCount ||
+                    !ImGui::GetCurrentContext()->InputEventsQueue.empty();
+    lastWidth = width;
+    lastHeight = height;
+    lastRenderCount = viewer.GetRenderCount();
+
+    // Holding a key or button repeats without sending anything new.
+    for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++)
+        happened = happened || ImGui::IsKeyDown(static_cast<ImGuiKey>(key));
+    return happened;
 }
 
 int main(int, char **)
@@ -70,8 +96,11 @@ int main(int, char **)
     if (uiState.restoreLastSession && !uiState.lastLibraryPath.empty())
     {
         if (library.LoadFolder(uiState.lastLibraryPath))
+        {
             printf("[App] Restored library %s\n",
                    uiState.lastLibraryPath.c_str());
+            NoticeUnreadableFiles(ctx);
+        }
     }
 
     // Auto-load saved setlists
@@ -89,9 +118,18 @@ int main(int, char **)
     }
 
     bool wasFocused = true;
+    FramePacer pacer;
     while (true)
     {
-        glfwPollEvents();
+        const double wait =
+            pacer.WaitTime(glfwGetTime(),
+                           glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0);
+        if (wait > 0.0)
+            glfwWaitEventsTimeout(wait); // returns early on input
+        else
+            glfwPollEvents();
+        if (SomethingHappened(window, viewer))
+            pacer.NoteActivity(glfwGetTime());
         // Charts may have been moved while another app was in front.
         const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
         if (focused && !wasFocused)
@@ -144,21 +182,21 @@ int main(int, char **)
         SetPerformFullscreen(window, uiState.performMode);
     }
 
-    // ConfirmExit() has dealt with unsaved changes. This also moves setlists
-    // loaded from an older location, but never touches a file we couldn't read
-    // or saves changes the user chose to discard.
+    // ConfirmExit() has dealt with unsaved changes. This only moves setlists
+    // loaded from an older location. It never saves over an existing file, which
+    // another window may have changed, or saves changes the user discarded.
     if (uiState.autoSaveSetlists && !uiState.setlistsDirty &&
         !setlistManager.HasUnreadableSaveFile())
     {
-        std::string savePath = SetlistManager::GetDefaultSavePath();
-        if (setlistManager.SaveToFile(savePath))
-            printf("[App] Saved setlists to %s\n", savePath.c_str());
+        if (!setlistManager.SaveIfMissing(SetlistManager::GetDefaultSavePath()))
+            printf("[App] Failed to save setlists\n");
     }
     CaptureSessionState(ctx);
     SaveUiSettings(uiState);
 
     // Cleanup
     viewer.Close();
+    viewer.FreeRetiredTextures();
     Shutdown(window);
 
     return 0;

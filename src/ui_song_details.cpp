@@ -15,10 +15,14 @@ constexpr int kMaxBpm = 400;
 /** Where the tempo starts when + or - is pressed on an empty one. */
 constexpr int kFirstBpm = 100;
 
-void SaveDetails(AppContext &ctx, EditEvent event, int setlistIndex,
-                 int itemIndex, const SongDetails &details)
+/**
+ * Each field has its own label, which makes it an undo step of its own even when
+ * the pointer goes straight from one field to the next.
+ */
+void SaveDetails(AppContext &ctx, EditEvent event, const char *label,
+                 int setlistIndex, int itemIndex, const SongDetails &details)
 {
-    HandleEdit(ctx, event, "Edit song details",
+    HandleEdit(ctx, event, label,
                [&ctx, setlistIndex, itemIndex, details] {
                    ctx.setlists.SetItemDetails(
                        static_cast<size_t>(setlistIndex),
@@ -126,7 +130,7 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
         ImGui::EndPopup();
     }
     ImGui::PopItemFlag();
-    SaveDetails(ctx, keyEvent, setlistIndex, itemIndex,
+    SaveDetails(ctx, keyEvent, "Edit key", setlistIndex, itemIndex,
                 {key, item.bpm, item.notes});
 
     // Tempo: type it, or hold - and +
@@ -155,7 +159,7 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
         bpm = item.bpm > 0 ? std::clamp(item.bpm + step, 1, kMaxBpm) : kFirstBpm;
         tempoEvent = EditEvent::Changed;
     }
-    SaveDetails(ctx, tempoEvent, setlistIndex, itemIndex,
+    SaveDetails(ctx, tempoEvent, "Edit tempo", setlistIndex, itemIndex,
                 {item.key, bpm, item.notes});
     y += fieldH + gap;
 
@@ -169,7 +173,7 @@ void RenderSongDetails(AppContext &ctx, const Layout &l)
     std::string notes = item.notes;
     const EditEvent notesEvent = InputField(
         "##notes", notes, ImVec2(inner, notesH), FieldKind::Multiline);
-    SaveDetails(ctx, notesEvent, setlistIndex, itemIndex,
+    SaveDetails(ctx, notesEvent, "Edit notes", setlistIndex, itemIndex,
                 {item.key, item.bpm, notes});
     y += notesH + Ui(10.0f);
 

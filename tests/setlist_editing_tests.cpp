@@ -209,3 +209,14 @@ TEST(editing_one_detail_keeps_newer_remembered_ones)
     CHECK_EQ(item.bpm, 90);
     CHECK_EQ(item.notes, "Capo 2");
 }
+
+TEST(new_setlists_do_not_reuse_a_name)
+{
+    SetlistManager manager;
+    manager.CreateSetlist("");
+    manager.CreateSetlist("");
+    manager.RemoveSetlist(0);
+    const size_t added = manager.CreateSetlist("");
+    CHECK(manager.GetSetlist(added)->GetName() !=
+          manager.GetSetlist(0)->GetName());
+}

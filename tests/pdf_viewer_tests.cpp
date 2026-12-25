@@ -1,6 +1,8 @@
 #include "test_support.h"
 
+#include <chrono>
 #include <set>
+#include <thread>
 
 #include "pdf_viewer.h"
 
@@ -20,6 +22,18 @@ struct FakePage
 int g_openDocuments = 0;
 int g_openPages = 0;
 int g_pageLoads = 0;
+int g_documentLoads = 0;
+
+/** Run frames until the viewer has opened `count` documents in total. */
+bool WaitForDocuments(PdfViewer &viewer, int count)
+{
+    for (int i = 0; i < 1000 && g_documentLoads < count; i++)
+    {
+        viewer.Update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return g_documentLoads == count;
+}
 } // namespace
 
 extern "C"
@@ -35,6 +49,7 @@ FPDF_DOCUMENT FPDF_LoadMemDocument(const void *data, int size, FPDF_BYTESTRING)
     for (size_t i = 2; i < text.size(); i++)
         document->broken.insert(text[i] - '0');
     g_openDocuments++;
+    g_documentLoads++;
     return reinterpret_cast<FPDF_DOCUMENT>(document);
 }
 void FPDF_CloseDocument(FPDF_DOCUMENT document)
@@ -71,10 +86,6 @@ double FPDF_GetPageHeight(FPDF_PAGE) { return 8.0; }
 FPDF_BITMAP FPDFBitmap_CreateEx(int, int, int, void *buffer, int)
 {
     return reinterpret_cast<FPDF_BITMAP>(buffer);
-}
-FPDF_BOOL FPDFBitmap_FillRect(FPDF_BITMAP, int, int, int, int, FPDF_DWORD)
-{
-    return 1;
 }
 void FPDF_RenderPageBitmap(FPDF_BITMAP, FPDF_PAGE, int, int, int, int, int, int)
 {
@@ -118,15 +129,18 @@ TEST(broken_pages_do_not_block_other_thumbnails)
     WriteFile(dir.File("a.pdf"), "8:12");
     PdfViewer viewer;
     CHECK(viewer.Load(dir.File("a.pdf")));
-    for (int frame = 0; frame < 20; frame++)
-        viewer.UpdateThumbnails(2);
+    for (int page = 0; page < 8; page++)
+        CHECK(viewer.RenderThumbnail(page));
     for (int page = 0; page < 8; page++)
         CHECK_EQ(viewer.GetThumbnail(page).texture != 0,
                  page != 1 && page != 2);
 
     // Broken pages are not retried every frame.
     const int loads = g_pageLoads;
-    viewer.UpdateThumbnails(2);
+    CHECK(!viewer.RenderThumbnail(0));
+    CHECK(!viewer.RenderThumbnail(1));
+    CHECK(!viewer.RenderThumbnail(-1));
+    CHECK(!viewer.RenderThumbnail(8));
     CHECK_EQ(g_pageLoads, loads);
 }
 
@@ -153,13 +167,38 @@ TEST(viewer_releases_everything)
     {
         PdfViewer viewer;
         CHECK(viewer.Load(dir.File("a.pdf")));
-        viewer.UpdateThumbnails(5);
+        viewer.RenderThumbnail(0);
         CHECK(viewer.Load(dir.File("a.pdf")));
         CHECK(!viewer.Load(dir.File("b.pdf")));
     }
     CHECK_EQ(g_openDocuments, 0);
     CHECK_EQ(g_openPages, 0);
     CHECK_EQ(g_liveTextures.size(), 0u);
+}
+
+TEST(textures_stay_alive_until_the_frame_using_them_is_drawn)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "3");
+    WriteFile(dir.File("b.pdf"), "2");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.RenderThumbnail(0);
+    const GLuint page = viewer.GetTexture();
+    const GLuint thumbnail = viewer.GetThumbnail(0).texture;
+
+    CHECK(viewer.Load(dir.File("b.pdf")));
+    CHECK(g_liveTextures.count(page) == 1);
+    CHECK(g_liveTextures.count(thumbnail) == 1);
+    viewer.Update(); // the next frame
+    CHECK(g_liveTextures.count(page) == 0);
+    CHECK(g_liveTextures.count(thumbnail) == 0);
+
+    // Also when no document is left to update.
+    viewer.Close();
+    CHECK(!g_liveTextures.empty());
+    viewer.Update();
+    CHECK(g_liveTextures.empty());
 }
 
 // --- Two pages at a time ------------------------------------------------------
@@ -261,4 +300,114 @@ TEST(page_sizes_are_known_after_loading)
     CHECK(viewer.Load(dir.File("a.pdf")));
     CHECK_EQ(viewer.GetPageSizes().size(), 3u);
     CHECK_EQ(viewer.GetPageSizes()[2].height, 8.0);
+}
+
+TEST(only_the_requested_thumbnail_is_rendered)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "9");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    CHECK(viewer.RenderThumbnail(6));
+    for (int page = 0; page < 9; page++)
+        CHECK_EQ(viewer.GetThumbnail(page).texture != 0, page == 6);
+}
+
+// --- Sharpness ----------------------------------------------------------------
+
+TEST(pages_are_rendered_large_enough_for_the_screen)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.Update();
+    CHECK_EQ(viewer.GetTextureWidth(), 12); // the page is 6 wide
+
+    viewer.SetRenderScale(2.6);
+    viewer.Update();
+    CHECK(viewer.GetTextureWidth() >= 16);
+    // Small changes in size don't render the page again.
+    const GLuint texture = viewer.GetTexture();
+    viewer.SetRenderScale(2.7);
+    viewer.Update();
+    CHECK_EQ(viewer.GetTexture(), texture);
+
+    viewer.SetRenderScale(1.0);
+    viewer.Update();
+    CHECK_EQ(viewer.GetTextureWidth(), 12);
+}
+
+// --- Getting the next song ready ----------------------------------------------
+
+TEST(a_prepared_song_opens_without_loading_it_again)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "1");
+    WriteFile(dir.File("b.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.Prepare(dir.File("b.pdf"));
+    CHECK(WaitForDocuments(viewer, g_documentLoads + 1));
+    CHECK_EQ(viewer.GetFilename(), "a.pdf");
+
+    const int documents = g_documentLoads;
+    const int pages = g_pageLoads;
+    CHECK(viewer.Load(dir.File("b.pdf")));
+    CHECK_EQ(viewer.GetFilename(), "b.pdf");
+    CHECK_EQ(viewer.GetPageCount(), 3);
+    CHECK(viewer.GetTexture() != 0);
+    CHECK_EQ(g_documentLoads, documents);
+    CHECK_EQ(g_pageLoads, pages);
+}
+
+TEST(a_prepared_song_that_changed_is_loaded_again)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "1");
+    WriteFile(dir.File("b.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.Prepare(dir.File("b.pdf"));
+    CHECK(WaitForDocuments(viewer, g_documentLoads + 1));
+    WriteFile(dir.File("b.pdf"), "5:4");
+    CHECK(viewer.Load(dir.File("b.pdf")));
+    CHECK_EQ(viewer.GetPageCount(), 5);
+}
+
+TEST(a_song_can_be_opened_while_it_is_being_prepared)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "1");
+    WriteFile(dir.File("b.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.Prepare(dir.File("b.pdf"));
+    for (int frame = 0; frame < 3; frame++)
+        viewer.Update();
+    CHECK(viewer.Load(dir.File("b.pdf")));
+    CHECK_EQ(viewer.GetPageCount(), 3);
+}
+
+TEST(preparing_releases_what_is_not_used)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "1");
+    WriteFile(dir.File("b.pdf"), "3");
+    WriteFile(dir.File("bad.pdf"), "hello");
+    {
+        PdfViewer viewer;
+        CHECK(viewer.Load(dir.File("a.pdf")));
+        viewer.Prepare(dir.File("b.pdf"));
+        CHECK(WaitForDocuments(viewer, g_documentLoads + 1));
+        viewer.Prepare(dir.File("bad.pdf"));
+        for (int frame = 0; frame < 20; frame++)
+            viewer.Update();
+        CHECK_EQ(viewer.GetFilename(), "a.pdf");
+        viewer.Prepare(dir.File("b.pdf"));
+        CHECK(WaitForDocuments(viewer, g_documentLoads + 1));
+    }
+    CHECK_EQ(g_openDocuments, 0);
+    CHECK_EQ(g_openPages, 0);
+    CHECK_EQ(g_liveTextures.size(), 0u);
 }

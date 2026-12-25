@@ -24,6 +24,16 @@ void DrawPageSurface(PdfViewer &viewer, FitMode fitMode, ImVec2 size,
 {
     ImGuiIO &io = ImGui::GetIO();
 
+    // A page that wasn't on screen before is read from the top.
+    static std::string lastFile;
+    static int lastPage = -1;
+    if (lastPage != viewer.GetCurrentPage() || lastFile != viewer.GetFilepath())
+    {
+        lastPage = viewer.GetCurrentPage();
+        lastFile = viewer.GetFilepath();
+        ImGui::SetNextWindowScroll(ImVec2(-1.0f, 0.0f)); // -1 keeps that axis
+    }
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("##page", size, ImGuiChildFlags_None,
                       ImGuiWindowFlags_HorizontalScrollbar |
@@ -45,6 +55,11 @@ void DrawPageSurface(PdfViewer &viewer, FitMode fitMode, ImVec2 size,
             fitW = (std::min)(aw, ah * aspect);
         const float dispW = fitW * viewer.GetZoom();
         const float dispH = dispW / aspect;
+        const PageSize &pageSize =
+            viewer.GetPageSizes()[static_cast<size_t>(viewer.GetCurrentPage())];
+        if (pageSize.width > 0.0)
+            viewer.SetRenderScale(dispW * io.DisplayFramebufferScale.x /
+                                  pageSize.width);
 
         const float contentW = (std::max)(avail.x, dispW + margin * 2.0f);
         const float contentH = (std::max)(avail.y, dispH + margin * 2.0f);
@@ -389,8 +404,8 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
               kPaneFlags & ~ImGuiWindowFlags_NoScrollbar &
                   ~ImGuiWindowFlags_NoScrollWithMouse);
 
-    viewer.UpdateThumbnails(2);
-
+    // Render only what is on screen, a few per frame.
+    int budget = 2;
     static std::string lastFile;
     static int lastPage = -1;
     if (lastFile != viewer.GetFilepath())
@@ -405,11 +420,11 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     for (int p = 0; p < viewer.GetPageCount(); p++)
     {
-        const PdfViewer::Thumbnail &t = viewer.GetThumbnail(p);
-        const float aspect = (t.texture && t.height > 0)
-                                 ? static_cast<float>(t.width) /
-                                       static_cast<float>(t.height)
-                                 : 0.773f;
+        const PageSize &pageSize = viewer.GetPageSizes()[static_cast<size_t>(p)];
+        const float aspect =
+            pageSize.width > 0.0 && pageSize.height > 0.0
+                ? static_cast<float>(pageSize.width / pageSize.height)
+                : 0.773f;
         const float thumbH = thumbW / aspect;
         ImGui::PushID(p);
         PushText(p == current ? TextStyle::Strong : TextStyle::Body);
@@ -424,6 +439,10 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
         const ImVec2 min(row.min.x + (width - thumbW) * 0.5f,
                          row.min.y + Ui(10.0f));
         const ImVec2 max(min.x + thumbW, min.y + thumbH);
+        if (budget > 0 && ImGui::IsRectVisible(min, max) &&
+            viewer.RenderThumbnail(p))
+            budget--;
+        const PdfViewer::PageTexture &t = viewer.GetThumbnail(p);
         if (t.texture)
             dl->AddImage((ImTextureID)(void *)(uintptr_t)t.texture, min, max);
         else

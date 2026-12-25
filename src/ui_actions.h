@@ -39,6 +39,8 @@ void TickAutosave(AppContext &ctx);
 
 void OpenLibraryFolder(AppContext &ctx);
 void RefreshLibrary(AppContext &ctx);
+/** Say so if the last scan of the charts folder left something out. */
+void NoticeUnreadableFiles(AppContext &ctx);
 /** Open a chart on its own, leaving the setlist. */
 void OpenLibraryFile(AppContext &ctx, size_t libraryIndex);
 void CloseDocument(AppContext &ctx);
@@ -88,6 +90,8 @@ bool CanGoNext(const AppContext &ctx);
 bool CanGoPrevious(const AppContext &ctx);
 void GoNext(AppContext &ctx);
 void GoPrevious(AppContext &ctx);
+/** Have the viewer load the next song ahead of time; call once per frame. */
+void PrepareNextSong(AppContext &ctx);
 
 void EnterPerformMode(AppContext &ctx);
 void ExitPerformMode(AppContext &ctx);

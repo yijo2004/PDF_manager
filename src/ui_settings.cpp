@@ -71,18 +71,11 @@ static bool RenderFontSizeCombo(AppUiState &uiState)
 
 void RenderSettingsPopup(AppUiState &uiState)
 {
-    if (uiState.settingsOpen)
-    {
-        ImGui::OpenPopup("Preferences");
-        uiState.settingsOpen = false;
-    }
-
     const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Ui(24), Ui(20)));
-    const bool open = ImGui::BeginPopupModal(
-        "Preferences", nullptr,
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    const bool open = BeginPrompt("Preferences", uiState.settingsOpen,
+                                  ImGuiWindowFlags_NoTitleBar);
     ImGui::PopStyleVar();
     if (!open)
         return;

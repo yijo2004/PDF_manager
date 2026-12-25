@@ -78,6 +78,28 @@ TEST(missing_library_folder_is_rejected)
     CHECK_EQ(library.GetFolderPath(), PathToUtf8(dir.path));
 }
 
+#ifndef _WIN32 // Making links needs special rights on Windows.
+TEST(one_unreadable_entry_does_not_hide_other_songs)
+{
+    TempDir dir;
+    for (int i = 0; i < 20; i++)
+        WriteFile(dir.File(("song" + std::to_string(i) + ".pdf").c_str()), "1");
+    PdfLibrary library;
+    CHECK(library.LoadFolder(PathToUtf8(dir.path)));
+    CHECK(!library.HasUnreadableFiles());
+
+    // A link to itself: asking what it is fails.
+    fs::create_symlink("loop.pdf", dir.path / "loop.pdf");
+    library.Refresh();
+    CHECK_EQ(library.GetFileCount(), 20u);
+    CHECK(library.HasUnreadableFiles());
+
+    fs::remove(dir.path / "loop.pdf");
+    library.Refresh();
+    CHECK(!library.HasUnreadableFiles());
+}
+#endif
+
 #ifdef _WIN32
 TEST(setlists_saved_in_the_old_code_page_are_converted)
 {

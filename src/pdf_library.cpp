@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -83,26 +84,25 @@ void PdfLibrary::ScanFolder()
     m_revision++;
     const fs::path folderPath = PathFromUtf8(m_folderPath);
 
-    try
+    // An entry that can't be read is left out without giving up on the rest.
+    m_hasUnreadableFiles = false;
+    std::error_code scanError;
+    fs::directory_iterator it(folderPath, scanError);
+    while (!scanError && it != fs::directory_iterator())
     {
-        for (const auto &entry : fs::directory_iterator(folderPath))
+        const std::string filename = PathToUtf8(it->path().filename());
+        if (HasPdfExtension(filename))
         {
-            if (entry.is_regular_file())
-            {
-                std::string filename = PathToUtf8(entry.path().filename());
-                if (HasPdfExtension(filename))
-                {
-                    std::string fullPath = PathToUtf8(entry.path());
-                    m_files.emplace_back(filename, fullPath);
-                }
-            }
+            std::error_code fileError;
+            if (it->is_regular_file(fileError))
+                m_files.emplace_back(filename, PathToUtf8(it->path()));
+            else if (fileError)
+                m_hasUnreadableFiles = true;
         }
+        it.increment(scanError);
     }
-    catch (const fs::filesystem_error &)
-    {
-        // Silently handle permission errors, etc.
-        // TODO: Handle errors
-    }
+    if (scanError)
+        m_hasUnreadableFiles = true;
 
     std::sort(m_files.begin(), m_files.end(), CaseInsensitiveFilenameLess);
 }

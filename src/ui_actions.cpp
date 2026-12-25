@@ -21,6 +21,7 @@
 void MarkSetlistsDirty(AppUiState &ui)
 {
     ui.setlistsDirty = true;
+    ui.setlistsRevision++;
     ui.setlistsDirtyAt = ImGui::GetTime();
 }
 
@@ -144,11 +145,20 @@ void ShowNotice(AppUiState &ui, const std::string &text)
     ui.noticeUntil = ImGui::GetTime() + 5.0;
 }
 
+void NoticeUnreadableFiles(AppContext &ctx)
+{
+    if (ctx.library.HasUnreadableFiles())
+        ShowNotice(ctx.ui, "Some files in the charts folder can't be read");
+}
+
 void OpenLibraryFolder(AppContext &ctx)
 {
-    const std::string folderPath = FileDialog::OpenFolder();
+    std::string folderPath;
+    if (!FileDialog::OpenFolder(folderPath))
+        ShowNotice(ctx.ui, "The folder picker can't be opened");
     if (folderPath.empty() || !ctx.library.LoadFolder(folderPath))
         return;
+    NoticeUnreadableFiles(ctx);
     ctx.ui.panelVisible = true;
     // Stay with a setlist that is being filled; otherwise show the songs.
     if (!ctx.ui.addSongsOpen)
@@ -158,6 +168,7 @@ void OpenLibraryFolder(AppContext &ctx)
 void RefreshLibrary(AppContext &ctx)
 {
     ctx.library.Refresh();
+    NoticeUnreadableFiles(ctx);
     ctx.ui.missingFilesStale = true;
 }
 
@@ -581,6 +592,13 @@ void GoPrevious(AppContext &ctx)
     }
     else
         ctx.viewer.PreviousPage();
+}
+
+void PrepareNextSong(AppContext &ctx)
+{
+    const SetlistItem *next =
+        FollowsSetlist(ctx) ? ctx.setlists.GetNextItem() : nullptr;
+    ctx.viewer.Prepare(next ? next->fullPath : "");
 }
 
 void EnterPerformMode(AppContext &ctx)
