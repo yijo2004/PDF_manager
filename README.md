@@ -99,8 +99,8 @@ build.
 
 ## Tests
 
-The setlist logic (saving, editing, and playback order) has unit tests that need
-no window, PDFium, or downloads. On Windows and macOS they are built along with
+Setlists, the library scan, file paths, and PDF loading have unit tests that need
+no window, PDFium, or downloads (`tests/fakes/` stands in for PDFium and OpenGL). On Windows and macOS they are built along with
 the app when no `--target` is given. To build only the tests, on any platform:
 
 ```sh

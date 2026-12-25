@@ -8,6 +8,11 @@
 
 void MarkSetlistsDirty(AppUiState &ui);
 bool SaveSetlistsNow(AppContext &ctx);
+/**
+ * Called when the user asks to quit. Returns true if it is safe to exit now;
+ * otherwise opens a prompt about the unsaved changes.
+ */
+bool ConfirmExit(AppContext &ctx);
 /** Debounced autosave; call once per frame. */
 void TickAutosave(AppContext &ctx);
 

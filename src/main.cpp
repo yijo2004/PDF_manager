@@ -26,6 +26,7 @@
 #include "pdf_library.h"
 #include "pdf_viewer.h"
 #include "setlist_gen.h"
+#include "ui_actions.h"
 #include "ui_app.h"
 #include "ui_state.h"
 
@@ -106,9 +107,10 @@ int main(int, char **)
     // Auto-load saved setlists
     {
         std::string savePath = SetlistManager::GetDefaultSavePath();
-        if (setlistManager.LoadFromFile(savePath))
+        if (setlistManager.LoadFromFile(savePath,
+                                        SetlistManager::GetOldSavePath()))
         {
-            printf("[App] Loaded setlists from %s\n", savePath.c_str());
+            printf("[App] Loaded setlists\n");
             if (uiState.restoreLastSession)
             {
                 uiState.selectedSetlistIndex =
@@ -133,9 +135,15 @@ int main(int, char **)
         uiState.loadFailedPromptOpen = setlistManager.HasUnreadableSaveFile();
     }
 
-    while (!glfwWindowShouldClose(window))
+    while (true)
     {
         glfwPollEvents();
+        if (glfwWindowShouldClose(window) || uiState.exitRequested)
+        {
+            if (ConfirmExit(ctx))
+                break;
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+        }
 
         // Update viewer (renders page if needed)
         viewer.Update();
@@ -173,10 +181,11 @@ int main(int, char **)
         glfwSwapBuffers(window);
     }
 
-    // Auto-save setlists on exit. If the saved file could not be read, leave
-    // it alone unless the user actually changed something.
-    if (uiState.autoSaveSetlists &&
-        (uiState.setlistsDirty || !setlistManager.HasUnreadableSaveFile()))
+    // ConfirmExit() has dealt with unsaved changes. This also moves setlists
+    // loaded from an older location, but never touches a file we couldn't read
+    // or saves changes the user chose to discard.
+    if (uiState.autoSaveSetlists && !uiState.setlistsDirty &&
+        !setlistManager.HasUnreadableSaveFile())
     {
         std::string savePath = SetlistManager::GetDefaultSavePath();
         if (setlistManager.SaveToFile(savePath))

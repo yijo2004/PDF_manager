@@ -74,6 +74,8 @@ struct AppUiState
 
     bool fontRestartPromptOpen = false;
     bool exitRequested = false;
+    bool unsavedPromptOpen = false;
+    bool discardOnExit = false;
 
     // Session restore
     std::string lastLibraryPath;

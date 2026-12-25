@@ -203,9 +203,21 @@ public:
     bool SaveToFile(const std::string &filepath);
     /** @return false if the file is missing or unreadable. */
     bool LoadFromFile(const std::string &filepath);
+    /**
+     * Load a file, or, if it does not exist, the one an older version of the
+     * app used. Later saves should still go to filepath.
+     */
+    bool LoadFromFile(const std::string &filepath,
+                      const std::string &oldFilepath);
     /** True while a save file that failed to load has not been backed up. */
     bool HasUnreadableSaveFile() const { return !m_unreadablePath.empty(); }
+    const std::string &GetUnreadableSaveFile() const
+    {
+        return m_unreadablePath;
+    }
     static std::string GetDefaultSavePath();
+    /** Where older versions saved: the working directory. */
+    static std::string GetOldSavePath();
 
 private:
     bool LoadActiveItem(DocumentViewer &viewer, int itemIndex);

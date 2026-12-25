@@ -1,8 +1,12 @@
 #pragma once
 
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -53,6 +57,38 @@ void CheckEqual(const char *file, int line, const char *expression,
 
 #define CHECK_EQ(actual, expected)                                             \
     CheckEqual(__FILE__, __LINE__, #actual " == " #expected, actual, expected)
+
+/** A unique directory that is removed when the test ends. */
+struct TempDir
+{
+    std::filesystem::path path;
+
+    TempDir()
+    {
+        path = std::filesystem::temp_directory_path() /
+               ("pdf_manager_test_" + std::to_string(std::random_device{}()));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir()
+    {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+    std::string File(const char *name) const { return (path / name).string(); }
+};
+
+inline void WriteFile(const std::string &path, const std::string &contents)
+{
+    std::ofstream(std::filesystem::path(path), std::ios::binary) << contents;
+}
+
+inline std::string ReadFile(const std::string &path)
+{
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
 
 /** In-memory viewer. A path only loads if it was given a page count. */
 class FakeViewer : public DocumentViewer

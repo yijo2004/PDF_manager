@@ -1,5 +1,7 @@
 #include "pdf_viewer.h"
 
+#include "path_utils.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +17,7 @@ PdfViewer::~PdfViewer() { Close(); }
 bool PdfViewer::Load(const std::string &filepath)
 {
     // Read file into memory to avoid path encoding issues on Windows
-    std::filesystem::path path(filepath);
+    const std::filesystem::path path = PathFromUtf8(filepath);
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open())
     {
@@ -59,9 +61,32 @@ bool PdfViewer::Load(const std::string &filepath)
         return false;
     }
 
+    // Render the first page before closing the current document, so a file that
+    // can't be displayed leaves the viewer as it was.
+    FPDF_PAGE page = FPDF_LoadPage(document, 0);
+    GLuint texture = 0;
+    int textureWidth = 0;
+    int textureHeight = 0;
+    if (!page ||
+        !RenderPageToGLTexture(page, BASE_RENDER_SCALE, 4096, true, texture,
+                               textureWidth, textureHeight))
+    {
+        printf("[PdfViewer] Failed to render the first page\n");
+        if (page)
+            FPDF_ClosePage(page);
+        FPDF_CloseDocument(document);
+        return false;
+    }
+
     Close();
     m_pdfData = std::move(pdfData);
     m_document = document;
+    m_page = page;
+    m_texture = texture;
+    m_textureWidth = textureWidth;
+    m_textureHeight = textureHeight;
+    m_pageNativeWidth = FPDF_GetPageWidth(page);
+    m_pageNativeHeight = FPDF_GetPageHeight(page);
     m_pageCount = pageCount;
     m_currentPage = 0;
     m_zoomLevel = 1.0f;
@@ -72,14 +97,6 @@ bool PdfViewer::Load(const std::string &filepath)
                      ? filepath.substr(lastSlash + 1)
                      : filepath;
     m_filepath = filepath;
-
-    // Render the first page
-    if (!RenderPageToTexture())
-    {
-        Close();
-        return false;
-    }
-    m_needsRender = false;
 
     return true;
 }
@@ -310,18 +327,23 @@ void PdfViewer::UpdateThumbnails(int budget)
                 continue;
 
             Thumbnail &thumb = m_thumbnails[static_cast<size_t>(page)];
-            if (thumb.texture != 0)
+            if (thumb.texture != 0 || thumb.failed)
                 continue;
 
             budget--;
             FPDF_PAGE fpdfPage = FPDF_LoadPage(m_document, page);
             if (!fpdfPage)
+            {
+                thumb.failed = true;
                 continue;
+            }
             const double nativeWidth = FPDF_GetPageWidth(fpdfPage);
             const double scale =
                 nativeWidth > 0.0 ? THUMB_WIDTH_PX / nativeWidth : 1.0;
-            RenderPageToGLTexture(fpdfPage, scale, 1024, false, thumb.texture,
-                                  thumb.width, thumb.height);
+            thumb.failed =
+                !RenderPageToGLTexture(fpdfPage, scale, 1024, false,
+                                       thumb.texture, thumb.width,
+                                       thumb.height);
             FPDF_ClosePage(fpdfPage);
         }
     }

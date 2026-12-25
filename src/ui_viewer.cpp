@@ -410,6 +410,11 @@ void RenderCanvas(AppContext &ctx, const Layout &l)
         DrawPageSurface(ctx.viewer, ctx.ui.fitMode, ctx.viewer.GetZoom(),
                         "##page", ImVec2(w, hgt), 28.0f,
                         true, true, &ctx.viewer);
+    else if (ctx.viewer.IsLoaded())
+        DrawCenteredText(ImGui::GetWindowDrawList(),
+                         ImVec2(l.CanvasX() + w * 0.5f, l.BodyY() + hgt * 0.5f),
+                         "This page can't be displayed.",
+                         ImGui::GetColorU32(Theme::TextDim));
     else
         DrawEmptyCanvas(ctx, ImVec2(l.CanvasX(), l.BodyY()), ImVec2(w, hgt));
 

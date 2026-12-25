@@ -341,8 +341,43 @@ static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
                 ImGui::GetColorU32(Theme::Text), ui.notice.c_str());
 }
 
-static void RenderLoadFailedPopup(AppUiState &ui)
+static void RenderUnsavedPopup(AppContext &ctx)
 {
+    AppUiState &ui = ctx.ui;
+    if (ui.unsavedPromptOpen)
+    {
+        ImGui::OpenPopup("Unsaved Changes");
+        ui.unsavedPromptOpen = false;
+    }
+    if (ImGui::BeginPopupModal("Unsaved Changes", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextUnformatted("Save changes to your setlists before closing?");
+        if (ui.saveStatusVisible && !ui.saveStatusOk)
+            ImGui::TextColored(Theme::Danger, "The setlists could not be saved.");
+        ImGui::Spacing();
+        if (PrimaryButton("Save", ImVec2(110.0f, 0.0f)) && SaveSetlistsNow(ctx))
+        {
+            ui.exitRequested = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (DangerButton("Don't Save", ImVec2(130.0f, 0.0f)))
+        {
+            ui.discardOnExit = true;
+            ui.exitRequested = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (SecondaryButton("Cancel", ImVec2(110.0f, 0.0f)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+static void RenderLoadFailedPopup(AppContext &ctx)
+{
+    AppUiState &ui = ctx.ui;
     if (ui.loadFailedPromptOpen)
     {
         ImGui::OpenPopup("Setlists Not Loaded");
@@ -354,9 +389,9 @@ static void RenderLoadFailedPopup(AppUiState &ui)
         ImGui::TextUnformatted(
             "Your saved setlists could not be read. The file may be damaged,\n"
             "or it may come from a newer version of PDF Manager.\n\n"
-            "The file has not been changed. If you save new setlists, it will\n"
-            "first be copied to a file ending in .unreadable, next to:");
-        ImGui::TextDisabled("%s", SetlistManager::GetDefaultSavePath().c_str());
+            "The file has not been changed. If you save new setlists, the old\n"
+            "file is kept, with .unreadable added to its name if needed:");
+        ImGui::TextDisabled("%s", ctx.setlists.GetUnreadableSaveFile().c_str());
         ImGui::Spacing();
         if (PrimaryButton("OK", ImVec2(120.0f, 0.0f)))
             ImGui::CloseCurrentPopup();
@@ -400,7 +435,8 @@ void RenderApp(AppContext &ctx)
         RenderCanvas(ctx, layout);
         RenderInspector(ctx, layout);
         RenderSplitters(ctx, layout);
-        RenderLoadFailedPopup(ui);
+        RenderLoadFailedPopup(ctx);
+        RenderUnsavedPopup(ctx);
     }
     RenderNotice(ui, viewport);
 

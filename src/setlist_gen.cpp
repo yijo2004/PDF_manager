@@ -1,5 +1,7 @@
 #include "setlist_gen.h"
 
+#include "path_utils.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -568,7 +570,7 @@ std::string SingleLine(std::string text)
 
 bool SetlistManager::SaveToFile(const std::string &filepath)
 {
-    const std::filesystem::path destinationPath(filepath);
+    const std::filesystem::path destinationPath = PathFromUtf8(filepath);
     std::filesystem::path temporaryPath = destinationPath;
     temporaryPath += ".tmp";
 
@@ -659,7 +661,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
 
 bool SetlistManager::LoadFromFile(const std::string &filepath)
 {
-    const std::filesystem::path path(filepath);
+    const std::filesystem::path path = PathFromUtf8(filepath);
     std::ifstream in(path, std::ios::in);
     if (in.is_open() && ParseSaveFile(in))
     {
@@ -673,6 +675,15 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
     if (in.is_open() || std::filesystem::exists(path, error) || error)
         m_unreadablePath = filepath;
     return false;
+}
+
+bool SetlistManager::LoadFromFile(const std::string &filepath,
+                                  const std::string &oldFilepath)
+{
+    if (LoadFromFile(filepath))
+        return true;
+    // Never fall back when the current file exists but can't be read.
+    return !HasUnreadableSaveFile() && LoadFromFile(oldFilepath);
 }
 
 bool SetlistManager::ParseSaveFile(std::istream &in)
@@ -716,7 +727,7 @@ bool SetlistManager::ParseSaveFile(std::istream &in)
         if (line.rfind("SETLIST:", 0) == 0)
         {
             // New setlist — name is everything after "SETLIST:"
-            std::string name = line.substr(8);
+            std::string name = LegacyTextToUtf8(line.substr(8));
             loadedSetlists.emplace_back(name);
             current = &loadedSetlists.back();
         }
@@ -727,8 +738,10 @@ bool SetlistManager::ParseSaveFile(std::istream &in)
             size_t tabPos = rest.find('\t');
             if (tabPos != std::string::npos)
             {
-                std::string name = rest.substr(0, tabPos);
-                std::string path = rest.substr(tabPos + 1);
+                std::string name =
+                    LegacyTextToUtf8(rest.substr(0, tabPos));
+                std::string path =
+                    LegacyTextToUtf8(rest.substr(tabPos + 1));
                 current->AddItem(name, path);
             }
         }
@@ -737,7 +750,7 @@ bool SetlistManager::ParseSaveFile(std::istream &in)
             std::string rest = line.substr(7);
             SetlistFolder folder;
             size_t tabPos = rest.find('\t');
-            folder.name = rest.substr(0, tabPos);
+            folder.name = LegacyTextToUtf8(rest.substr(0, tabPos));
             if (tabPos != std::string::npos)
                 folder.expanded = rest.substr(tabPos + 1) != "0";
             if (!folder.name.empty())
@@ -745,12 +758,13 @@ bool SetlistManager::ParseSaveFile(std::istream &in)
         }
         else if (line.rfind("IN:", 0) == 0 && current)
         {
-            current->SetFolder(line.substr(3));
+            current->SetFolder(LegacyTextToUtf8(line.substr(3)));
         }
         else if (line.rfind("KEY:", 0) == 0 && current &&
                  current->GetItemCount() > 0)
         {
-            current->GetItemsMut().back().key = line.substr(4);
+            current->GetItemsMut().back().key =
+                LegacyTextToUtf8(line.substr(4));
         }
         else if (line.rfind("BPM:", 0) == 0 && current &&
                  current->GetItemCount() > 0)
@@ -767,7 +781,7 @@ bool SetlistManager::ParseSaveFile(std::istream &in)
                  current->GetItemCount() > 0)
         {
             // Notes for the most recently added item
-            std::string encoded = line.substr(6);
+            std::string encoded = LegacyTextToUtf8(line.substr(6));
             // Decode: \\n -> \n, \\\\ -> backslash
             std::string decoded;
             decoded.reserve(encoded.size());
@@ -838,7 +852,7 @@ std::string SetlistManager::GetDefaultSavePath()
                 std::filesystem::path(home) / "Library" /
                 "Application Support" / "PDF Manager";
             std::filesystem::create_directories(dataDirectory);
-            return (dataDirectory / "setlists.dat").string();
+            return PathToUtf8(dataDirectory / "setlists.dat");
         }
         catch (const std::filesystem::filesystem_error &)
         {
@@ -847,14 +861,7 @@ std::string SetlistManager::GetDefaultSavePath()
     }
 #endif
 
-    // Save next to the executable
-    try
-    {
-        auto exePath = std::filesystem::current_path();
-        return (exePath / "setlists.dat").string();
-    }
-    catch (...)
-    {
-        return "setlists.dat";
-    }
+    return ExecutableSiblingPath("setlists.dat");
 }
+
+std::string SetlistManager::GetOldSavePath() { return "setlists.dat"; }

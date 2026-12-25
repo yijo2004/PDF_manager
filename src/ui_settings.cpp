@@ -1,15 +1,5 @@
 #include "ui_state.h"
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -17,6 +7,7 @@
 #include <string>
 
 #include "imgui.h"
+#include "path_utils.h"
 #include "ui_app.h"
 #include "ui_theme.h"
 
@@ -25,32 +16,6 @@ static const float MAX_SIDEBAR_RATIO = 0.40f;
 static const float MIN_INSPECTOR_RATIO = 0.14f;
 static const float MAX_INSPECTOR_RATIO = 0.36f;
 static const int FONT_SIZE_OPTIONS[] = {18, 20, 22, 24, 26, 30};
-
-static std::string RuntimeSiblingPath(const char *filename)
-{
-#ifdef _WIN32
-    std::string exePath(MAX_PATH, '\0');
-    DWORD length = 0;
-
-    while (true)
-    {
-        length = GetModuleFileNameA(nullptr, exePath.data(),
-                                    static_cast<DWORD>(exePath.size()));
-        if (length == 0)
-            return filename;
-
-        if (length < exePath.size())
-            break;
-
-        exePath.resize(exePath.size() * 2);
-    }
-
-    exePath.resize(length);
-    return (std::filesystem::path(exePath).parent_path() / filename).string();
-#else
-    return filename;
-#endif
-}
 
 static std::string UiSettingsPath()
 {
@@ -63,14 +28,14 @@ static std::string UiSettingsPath()
                 std::filesystem::path(home) / "Library" /
                 "Application Support" / "PDF Manager";
             std::filesystem::create_directories(dataDirectory);
-            return (dataDirectory / "ui_settings.dat").string();
+            return PathToUtf8(dataDirectory / "ui_settings.dat");
         }
         catch (const std::filesystem::filesystem_error &)
         {
         }
     }
 #endif
-    return RuntimeSiblingPath("ui_settings.dat");
+    return ExecutableSiblingPath("ui_settings.dat");
 }
 
 static bool IsFontSizeOption(int sizePx)
@@ -209,18 +174,18 @@ void RenderSettingsPopup(AppUiState &uiState)
 bool LoadUiSettings(AppUiState &uiState)
 {
     const std::string settingsPath = UiSettingsPath();
-    std::ifstream in(std::filesystem::path(settingsPath), std::ios::in);
+    std::ifstream in(PathFromUtf8(settingsPath), std::ios::in);
 #ifdef __APPLE__
     // Older macOS builds stored settings relative to their working directory.
     // Read that location as a migration fallback, but save to Application
     // Support from now on.
     if (!in.is_open())
     {
-        const std::string legacyPath = RuntimeSiblingPath("ui_settings.dat");
+        const std::string legacyPath = ExecutableSiblingPath("ui_settings.dat");
         if (legacyPath != settingsPath)
         {
             in.clear();
-            in.open(std::filesystem::path(legacyPath), std::ios::in);
+            in.open(PathFromUtf8(legacyPath), std::ios::in);
         }
     }
 #endif
@@ -287,7 +252,7 @@ bool LoadUiSettings(AppUiState &uiState)
                 parseRatio(value, uiState.inspectorWidthRatio,
                            MIN_INSPECTOR_RATIO, MAX_INSPECTOR_RATIO);
         else if (key == "lastLibraryPath")
-            uiState.lastLibraryPath = value;
+            uiState.lastLibraryPath = LegacyTextToUtf8(value);
         else if (key == "lastSetlistIndex")
         {
             try
@@ -300,7 +265,7 @@ bool LoadUiSettings(AppUiState &uiState)
             }
         }
         else if (key == "lastSetlistName")
-            uiState.lastSetlistName = value;
+            uiState.lastSetlistName = LegacyTextToUtf8(value);
     }
 
     return true;
@@ -308,7 +273,7 @@ bool LoadUiSettings(AppUiState &uiState)
 
 bool SaveUiSettings(const AppUiState &uiState)
 {
-    std::ofstream out(std::filesystem::path(UiSettingsPath()),
+    std::ofstream out(PathFromUtf8(UiSettingsPath()),
                       std::ios::out | std::ios::trunc);
     if (!out.is_open())
         return false;

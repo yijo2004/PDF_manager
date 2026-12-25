@@ -19,6 +19,10 @@ option(PDF_MANAGER_BUILD_APP "Build the desktop app" ${PDF_MANAGER_APP_SUPPORTED
 option(PDF_MANAGER_BUILD_TESTS "Build the unit tests" ON)
 
 add_library(pdf_core STATIC
+    src/path_utils.cpp
+    src/path_utils.h
+    src/pdf_library.cpp
+    src/pdf_library.h
     src/setlist_gen.cpp
     src/setlist_gen.h
     src/document_viewer.h
@@ -129,7 +133,6 @@ set(APP_SOURCES
     src/ui_viewer.cpp
     src/ui_inspector.cpp
     src/pdf_viewer.cpp
-    src/pdf_library.cpp
 )
 
 # File dialogs have native implementations on Windows and macOS. Other
@@ -150,7 +153,6 @@ set(APP_HEADERS
     src/ui_actions.h
     src/ui_app.h
     src/pdf_viewer.h
-    src/pdf_library.h
     src/file_dialog.h
 )
 

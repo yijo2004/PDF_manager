@@ -1,46 +1,11 @@
 #include "test_support.h"
 
 #include <filesystem>
-#include <fstream>
-#include <random>
-#include <sstream>
 
 namespace fs = std::filesystem;
 
 namespace
 {
-/** A unique directory that is removed when the test ends. */
-struct TempDir
-{
-    fs::path path;
-
-    TempDir()
-    {
-        path = fs::temp_directory_path() /
-               ("pdf_manager_test_" + std::to_string(std::random_device{}()));
-        fs::create_directories(path);
-    }
-    ~TempDir()
-    {
-        std::error_code error;
-        fs::remove_all(path, error);
-    }
-    std::string File(const char *name) const { return (path / name).string(); }
-};
-
-void WriteFile(const std::string &path, const std::string &contents)
-{
-    std::ofstream(fs::path(path), std::ios::binary) << contents;
-}
-
-std::string ReadFile(const std::string &path)
-{
-    std::ifstream in(fs::path(path), std::ios::binary);
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
-
 /** Is a file with exactly these contents anywhere in the directory? */
 bool ContentsSurvive(const TempDir &dir, const std::string &contents)
 {
@@ -159,6 +124,44 @@ TEST(failed_load_keeps_setlists_already_in_memory)
     manager.CreateSetlist("Existing");
     CHECK(!manager.LoadFromFile(file));
     CHECK_EQ(manager.GetSetlistCount(), 1u);
+}
+
+// --- Moving from an old save location ----------------------------------------
+
+TEST(old_location_is_used_until_the_new_one_exists)
+{
+    TempDir dir;
+    const std::string current = dir.File("setlists.dat");
+    const std::string old = dir.File("old.dat");
+    const std::string oldContents = "SETLISTS_V4\nSETLIST:Old\nEND\n";
+    WriteFile(old, oldContents);
+
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(current, old));
+    if (manager.GetSetlistCount() == 0)
+        return;
+    CHECK_EQ(manager.GetSetlist(0)->GetName(), "Old");
+    manager.GetSetlist(0)->SetName("New");
+    CHECK(manager.SaveToFile(current));
+    CHECK_EQ(ReadFile(old), oldContents);
+
+    SetlistManager reloaded;
+    CHECK(reloaded.LoadFromFile(current, old));
+    CHECK_EQ(reloaded.GetSetlist(0)->GetName(), "New");
+}
+
+TEST(old_location_does_not_hide_an_unreadable_file)
+{
+    TempDir dir;
+    const std::string current = dir.File("setlists.dat");
+    const std::string old = dir.File("old.dat");
+    WriteFile(current, kTruncated);
+    WriteFile(old, "SETLISTS_V4\nSETLIST:Old\nEND\n");
+
+    SetlistManager manager;
+    CHECK(!manager.LoadFromFile(current, old));
+    CHECK_EQ(manager.GetUnreadableSaveFile(), current);
+    CHECK_EQ(manager.GetSetlistCount(), 0u);
 }
 
 // --- Formats -----------------------------------------------------------------

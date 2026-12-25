@@ -39,6 +39,22 @@ bool SaveSetlistsNow(AppContext &ctx)
     return ok;
 }
 
+bool ConfirmExit(AppContext &ctx)
+{
+    AppUiState &ui = ctx.ui;
+    ui.exitRequested = false;
+    if (!ui.setlistsDirty || ui.discardOnExit)
+        return true;
+    if (ui.autoSaveSetlists && SaveSetlistsNow(ctx))
+        return true;
+
+    // The prompt isn't drawn in performance mode.
+    if (ui.performMode)
+        ExitPerformMode(ctx);
+    ui.unsavedPromptOpen = true;
+    return false;
+}
+
 void TickAutosave(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;

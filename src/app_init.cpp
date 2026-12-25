@@ -1,15 +1,5 @@
 #include "app_init.h"
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -25,6 +15,7 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+#include "path_utils.h"
 #include "ui_theme.h"
 #ifdef __APPLE__
 #include "macos_window.h"
@@ -47,26 +38,6 @@ static ImFont *g_fallbackFont = nullptr;
 
 static std::string RuntimeAssetPath(const char *filename)
 {
-#ifdef _WIN32
-    std::string exePath(MAX_PATH, '\0');
-    DWORD length = 0;
-
-    while (true)
-    {
-        length = GetModuleFileNameA(nullptr, exePath.data(),
-                                    static_cast<DWORD>(exePath.size()));
-        if (length == 0)
-            return filename;
-
-        if (length < exePath.size())
-            break;
-
-        exePath.resize(exePath.size() * 2);
-    }
-
-    exePath.resize(length);
-    return (std::filesystem::path(exePath).parent_path() / filename).string();
-#else
 #ifdef __APPLE__
     uint32_t pathSize = 0;
     _NSGetExecutablePath(nullptr, &pathSize);
@@ -80,8 +51,7 @@ static std::string RuntimeAssetPath(const char *filename)
         return (resources / filename).string();
     }
 #endif
-    return filename;
-#endif
+    return ExecutableSiblingPath(filename);
 }
 
 GLFWwindow *InitWindow(int width, int height, const char *title)
