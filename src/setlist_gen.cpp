@@ -329,7 +329,7 @@ const Setlist *SetlistManager::GetActiveSetlist() const
     return &m_setlists[static_cast<size_t>(m_activeSetlistIndex)];
 }
 
-bool SetlistManager::ActivateSetlist(size_t index, PdfViewer &viewer)
+bool SetlistManager::ActivateSetlist(size_t index, DocumentViewer &viewer)
 {
     if (index >= m_setlists.size())
         return false;
@@ -367,7 +367,7 @@ void SetlistManager::Deactivate()
 
 bool SetlistManager::JumpToItem(size_t setlistIndex,
                                 size_t itemIndex,
-                                PdfViewer &viewer)
+                                DocumentViewer &viewer)
 {
     if (setlistIndex >= m_setlists.size())
         return false;
@@ -392,7 +392,7 @@ bool SetlistManager::JumpToItem(size_t setlistIndex,
     return true;
 }
 
-bool SetlistManager::LoadActiveItem(PdfViewer &viewer, int itemIndex)
+bool SetlistManager::LoadActiveItem(DocumentViewer &viewer, int itemIndex)
 {
     const Setlist *setlist = GetActiveSetlist();
     if (!setlist)
@@ -413,8 +413,26 @@ bool SetlistManager::LoadActiveItem(PdfViewer &viewer, int itemIndex)
     return true;
 }
 
-bool SetlistManager::Next(PdfViewer &viewer)
+bool SetlistManager::LoadNearestItem(DocumentViewer &viewer, int step)
 {
+    const Setlist *setlist = GetActiveSetlist();
+    if (!setlist)
+        return false;
+
+    const int count = static_cast<int>(setlist->GetItemCount());
+    for (int i = m_activeItemIndex + step; i >= 0 && i < count; i += step)
+    {
+        if (LoadActiveItem(viewer, i))
+            return true;
+        m_unopenedSongs.push_back(
+            setlist->GetItems()[static_cast<size_t>(i)].name);
+    }
+    return false;
+}
+
+bool SetlistManager::Next(DocumentViewer &viewer)
+{
+    m_unopenedSongs.clear();
     const Setlist *setlist = GetActiveSetlist();
     if (!setlist)
         return false;
@@ -425,17 +443,12 @@ bool SetlistManager::Next(PdfViewer &viewer)
         return true;
     }
 
-    int nextItem = m_activeItemIndex + 1;
-    if (nextItem < static_cast<int>(setlist->GetItemCount()))
-    {
-        return LoadActiveItem(viewer, nextItem);
-    }
-
-    return false;
+    return LoadNearestItem(viewer, 1);
 }
 
-bool SetlistManager::Previous(PdfViewer &viewer)
+bool SetlistManager::Previous(DocumentViewer &viewer)
 {
+    m_unopenedSongs.clear();
     const Setlist *setlist = GetActiveSetlist();
     if (!setlist)
         return false;
@@ -446,23 +459,15 @@ bool SetlistManager::Previous(PdfViewer &viewer)
         return true;
     }
 
-    int prevItem = m_activeItemIndex - 1;
-    if (prevItem >= 0)
-    {
-        if (!LoadActiveItem(viewer, prevItem))
-            return false;
+    if (!LoadNearestItem(viewer, -1))
+        return false;
 
-        if (viewer.GetPageCount() > 0)
-        {
-            viewer.GoToPage(viewer.GetPageCount() - 1);
-        }
-        return true;
-    }
-
-    return false;
+    if (viewer.GetPageCount() > 0)
+        viewer.GoToPage(viewer.GetPageCount() - 1);
+    return true;
 }
 
-bool SetlistManager::CanGoNext(const PdfViewer &viewer) const
+bool SetlistManager::CanGoNext(const DocumentViewer &viewer) const
 {
     const Setlist *setlist = GetActiveSetlist();
     if (!setlist)
@@ -475,7 +480,7 @@ bool SetlistManager::CanGoNext(const PdfViewer &viewer) const
     return nextItem < static_cast<int>(setlist->GetItemCount());
 }
 
-bool SetlistManager::CanGoPrevious(const PdfViewer &viewer) const
+bool SetlistManager::CanGoPrevious(const DocumentViewer &viewer) const
 {
     const Setlist *setlist = GetActiveSetlist();
     if (!setlist)
@@ -527,9 +532,41 @@ bool ReplaceSaveFile(const std::filesystem::path &temporaryPath,
     return false;
 #endif
 }
+
+/** Copy a file to the first free "<file>.unreadable[-N]" name. */
+bool BackUpUnreadableFile(const std::filesystem::path &path)
+{
+    std::error_code error;
+    std::filesystem::path backup = path;
+    backup += ".unreadable";
+    for (int n = 2; std::filesystem::exists(backup, error); n++)
+    {
+        backup = path;
+        backup += ".unreadable-" + std::to_string(n);
+    }
+    if (error || !std::filesystem::is_regular_file(path, error))
+        return false;
+    if (std::filesystem::copy_file(path, backup, error))
+        return true;
+
+    std::error_code cleanupError;
+    std::filesystem::remove(backup, cleanupError);
+    return false;
+}
+
+/** Fields stored on one line can't contain the format's separators. */
+std::string SingleLine(std::string text)
+{
+    for (char &c : text)
+    {
+        if (c == '\t' || c == '\n' || c == '\r')
+            c = ' ';
+    }
+    return text;
+}
 } // namespace
 
-bool SetlistManager::SaveToFile(const std::string &filepath) const
+bool SetlistManager::SaveToFile(const std::string &filepath)
 {
     const std::filesystem::path destinationPath(filepath);
     std::filesystem::path temporaryPath = destinationPath;
@@ -545,19 +582,20 @@ bool SetlistManager::SaveToFile(const std::string &filepath) const
     out << "SETLISTS_V4\n";
 
     for (const auto &folder : m_folders)
-        out << "FOLDER:" << folder.name << "\t" << (folder.expanded ? 1 : 0)
+        out << "FOLDER:" << SingleLine(folder.name) << "\t" << (folder.expanded ? 1 : 0)
             << "\n";
 
     for (const auto &setlist : m_setlists)
     {
-        out << "SETLIST:" << setlist.GetName() << "\n";
+        out << "SETLIST:" << SingleLine(setlist.GetName()) << "\n";
         if (!setlist.GetFolder().empty())
-            out << "IN:" << setlist.GetFolder() << "\n";
+            out << "IN:" << SingleLine(setlist.GetFolder()) << "\n";
         for (const auto &item : setlist.GetItems())
         {
-            out << "ITEM:" << item.name << "\t" << item.fullPath << "\n";
+            out << "ITEM:" << SingleLine(item.name) << "\t" << item.fullPath
+                << "\n";
             if (!item.key.empty())
-                out << "KEY:" << item.key << "\n";
+                out << "KEY:" << SingleLine(item.key) << "\n";
             if (item.bpm > 0)
                 out << "BPM:" << item.bpm << "\n";
             if (!item.notes.empty())
@@ -596,6 +634,19 @@ bool SetlistManager::SaveToFile(const std::string &filepath) const
         return false;
     }
 
+    if (filepath == m_unreadablePath)
+    {
+        if (!BackUpUnreadableFile(destinationPath))
+        {
+            std::error_code cleanupError;
+            std::filesystem::remove(temporaryPath, cleanupError);
+            std::cerr << "[SetlistManager] Not saving: could not back up "
+                      << filepath << "\n";
+            return false;
+        }
+        m_unreadablePath.clear();
+    }
+
     if (!ReplaceSaveFile(temporaryPath, destinationPath))
     {
         std::cerr << "[SetlistManager] Failed to replace save file: "
@@ -608,18 +659,40 @@ bool SetlistManager::SaveToFile(const std::string &filepath) const
 
 bool SetlistManager::LoadFromFile(const std::string &filepath)
 {
-    std::ifstream in(std::filesystem::path(filepath), std::ios::in);
-    if (!in.is_open())
+    const std::filesystem::path path(filepath);
+    std::ifstream in(path, std::ios::in);
+    if (in.is_open() && ParseSaveFile(in))
     {
-        // Not an error — file may just not exist yet
+        m_unreadablePath.clear();
+        return true;
+    }
+
+    // A missing file is normal on first run. Anything else is remembered so
+    // that SaveToFile() doesn't overwrite setlists we failed to read.
+    std::error_code error;
+    if (in.is_open() || std::filesystem::exists(path, error) || error)
+        m_unreadablePath = filepath;
+    return false;
+}
+
+bool SetlistManager::ParseSaveFile(std::istream &in)
+{
+    std::string line;
+    if (!std::getline(in, line))
+    {
+        std::cerr << "[SetlistManager] Empty or unreadable save file\n";
         return false;
     }
 
-    std::string line;
+    // A file written on Windows has CRLF line endings on other platforms.
+    const bool crlf = !line.empty() && line.back() == '\r';
+    const auto stripCr = [crlf](std::string &text) {
+        if (crlf && !text.empty() && text.back() == '\r')
+            text.pop_back();
+    };
+    stripCr(line);
 
-    // Check header — accept V1 or V2
-    if (!std::getline(in, line) ||
-        (line != "SETLISTS_V1" && line != "SETLISTS_V2" &&
+    if ((line != "SETLISTS_V1" && line != "SETLISTS_V2" &&
          line != "SETLISTS_V3" && line != "SETLISTS_V4"))
     {
         std::cerr << "[SetlistManager] Invalid save file format\n";
@@ -633,6 +706,7 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
 
     while (std::getline(in, line))
     {
+        stripCr(line);
         if (line == "END")
         {
             foundEnd = true;
@@ -732,7 +806,6 @@ bool SetlistManager::LoadFromFile(const std::string &filepath)
         return false;
     }
 
-    in.close();
     Deactivate();
     m_lastPlayedSetlist = -1;
     m_lastPlayedItem = 0;

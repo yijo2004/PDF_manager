@@ -1,10 +1,10 @@
 #pragma once
 
+#include <istream>
 #include <string>
 #include <vector>
 
-#include "pdf_library.h"
-#include "pdf_viewer.h"
+#include "document_viewer.h"
 
 /**
  * @brief Represents a single PDF file entry within a setlist.
@@ -166,30 +166,52 @@ public:
     /**
      * @brief Activate a setlist, loading the first item into the viewer.
      * @param index Zero-based index of the setlist to activate.
-     * @param viewer The PdfViewer to load the first file into.
+     * @param viewer The DocumentViewer to load the first file into.
      * @return true if activated, false if the setlist was empty or load failed.
      */
-    bool ActivateSetlist(size_t index, PdfViewer &viewer);
+    bool ActivateSetlist(size_t index, DocumentViewer &viewer);
 
     /**
      * @brief Deactivate the current setlist, returning to normal navigation.
      */
     void Deactivate();
 
-    bool JumpToItem(size_t setlistIndex, size_t itemIndex, PdfViewer &viewer);
+    bool JumpToItem(size_t setlistIndex, size_t itemIndex, DocumentViewer &viewer);
 
-    bool Next(PdfViewer &viewer);
-    bool Previous(PdfViewer &viewer);
+    /**
+     * Turn the page, moving to the next/previous song at the end/start of a
+     * file. Songs that cannot be opened are skipped; see GetUnopenedSongs().
+     */
+    bool Next(DocumentViewer &viewer);
+    bool Previous(DocumentViewer &viewer);
 
-    bool CanGoNext(const PdfViewer &viewer) const;
-    bool CanGoPrevious(const PdfViewer &viewer) const;
+    bool CanGoNext(const DocumentViewer &viewer) const;
+    bool CanGoPrevious(const DocumentViewer &viewer) const;
 
-    bool SaveToFile(const std::string &filepath) const;
+    /** Names of the songs the last Next/Previous tried but could not open. */
+    const std::vector<std::string> &GetUnopenedSongs() const
+    {
+        return m_unopenedSongs;
+    }
+
+    /**
+     * @brief Save all setlists, replacing the file atomically.
+     *
+     * If the file exists but could not be loaded, it is first copied to
+     * "<file>.unreadable". If that copy fails, nothing is saved.
+     */
+    bool SaveToFile(const std::string &filepath);
+    /** @return false if the file is missing or unreadable. */
     bool LoadFromFile(const std::string &filepath);
+    /** True while a save file that failed to load has not been backed up. */
+    bool HasUnreadableSaveFile() const { return !m_unreadablePath.empty(); }
     static std::string GetDefaultSavePath();
 
 private:
-    bool LoadActiveItem(PdfViewer &viewer, int itemIndex);
+    bool LoadActiveItem(DocumentViewer &viewer, int itemIndex);
+    /** Load the nearest song that opens, stepping by +1 or -1. */
+    bool LoadNearestItem(DocumentViewer &viewer, int step);
+    bool ParseSaveFile(std::istream &in);
     const Setlist *GetActiveSetlist() const;
 
     std::vector<Setlist> m_setlists;
@@ -198,4 +220,6 @@ private:
     int m_activeItemIndex = -1;
     int m_lastPlayedSetlist = -1;
     int m_lastPlayedItem = 0;
+    std::vector<std::string> m_unopenedSongs;
+    std::string m_unreadablePath;
 };

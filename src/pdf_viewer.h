@@ -7,6 +7,8 @@
 #include <GLFW/glfw3.h>
 #include <fpdfview.h>
 
+#include "document_viewer.h"
+
 // OpenGL constant not always defined in basic headers
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
@@ -18,11 +20,11 @@
  * Handles PDFium document lifecycle, page rendering to OpenGL textures,
  * and provides controls for navigation and zoom.
  */
-class PdfViewer
+class PdfViewer : public DocumentViewer
 {
 public:
     PdfViewer();
-    ~PdfViewer();
+    ~PdfViewer() override;
 
     // Prevent copying (OpenGL resources)
     PdfViewer(const PdfViewer&) = delete;
@@ -35,7 +37,7 @@ public:
      * @param filepath Path to the PDF file (UTF-8 encoded).
      * @return true if loaded successfully, false otherwise.
      */
-    bool Load(const std::string& filepath);
+    bool Load(const std::string& filepath) override;
     
     /**
      * @brief Close the current document and free resources.
@@ -45,24 +47,24 @@ public:
     /**
      * @brief Check if a document is currently loaded.
      */
-    bool IsLoaded() const { return m_document != nullptr; }
+    bool IsLoaded() const override { return m_document != nullptr; }
 
     // --- Page Navigation ---
     
     int GetCurrentPage() const { return m_currentPage; }
-    int GetPageCount() const { return m_pageCount; }
+    int GetPageCount() const override { return m_pageCount; }
     
-    void NextPage();
-    void PreviousPage();
-    void GoToPage(int page);
+    void NextPage() override;
+    void PreviousPage() override;
+    void GoToPage(int page) override;
     
-    bool CanGoNext() const { return m_currentPage < m_pageCount - 1; }
-    bool CanGoPrevious() const { return m_currentPage > 0; }
+    bool CanGoNext() const override { return m_currentPage < m_pageCount - 1; }
+    bool CanGoPrevious() const override { return m_currentPage > 0; }
 
     // --- Zoom Controls ---
     
-    float GetZoom() const { return m_zoomLevel; }
-    void SetZoom(float zoom);
+    float GetZoom() const override { return m_zoomLevel; }
+    void SetZoom(float zoom) override;
     void ZoomIn(float factor = 1.25f);
     void ZoomOut(float factor = 1.25f);
     void ResetZoom() { SetZoom(1.0f); }

@@ -67,6 +67,11 @@ struct AppUiState
     bool saveStatusOk = false;
     float saveStatusTimer = 0.0f;
 
+    // Short message shown over the page, e.g. when a song can't be opened
+    std::string notice;
+    double noticeUntil = 0.0;
+    bool loadFailedPromptOpen = false;
+
     bool fontRestartPromptOpen = false;
     bool exitRequested = false;
 

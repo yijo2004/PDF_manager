@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <vector>
 
 #include "file_dialog.h"
 #include "imgui.h"
@@ -32,6 +33,8 @@ bool SaveSetlistsNow(AppContext &ctx)
     bool ok = ctx.setlists.SaveToFile(SetlistManager::GetDefaultSavePath());
     if (ok)
         ctx.ui.setlistsDirty = false;
+    else
+        ctx.ui.setlistsDirtyAt = ImGui::GetTime(); // don't retry every frame
     SetSaveStatus(ctx.ui, ok);
     return ok;
 }
@@ -87,6 +90,17 @@ void CloseDocument(AppContext &ctx)
 // Playback
 // -----------------------------------------------------------------------------
 
+static void ShowUnopenedSongs(AppUiState &ui,
+                              const std::vector<std::string> &names)
+{
+    if (names.empty())
+        return;
+    ui.notice = "Can't open " + DisplayName(names.front());
+    if (names.size() > 1)
+        ui.notice += " and " + std::to_string(names.size() - 1) + " more";
+    ui.noticeUntil = ImGui::GetTime() + 5.0;
+}
+
 bool PlaySetlist(AppContext &ctx, int setlistIndex, int itemIndex)
 {
     if (setlistIndex < 0 || itemIndex < 0)
@@ -96,6 +110,11 @@ bool PlaySetlist(AppContext &ctx, int setlistIndex, int itemIndex)
                                       ctx.viewer);
     if (ok)
         SyncSelectionToPlayback(ctx);
+    else if (const Setlist *sl =
+                 ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex));
+             sl && static_cast<size_t>(itemIndex) < sl->GetItemCount())
+        ShowUnopenedSongs(
+            ctx.ui, {sl->GetItems()[static_cast<size_t>(itemIndex)].name});
     return ok;
 }
 
@@ -125,7 +144,10 @@ bool CanGoPrevious(const AppContext &ctx)
 void GoNext(AppContext &ctx)
 {
     if (ctx.setlists.IsActive())
+    {
         ctx.setlists.Next(ctx.viewer);
+        ShowUnopenedSongs(ctx.ui, ctx.setlists.GetUnopenedSongs());
+    }
     else
         ctx.viewer.NextPage();
 }
@@ -133,7 +155,10 @@ void GoNext(AppContext &ctx)
 void GoPrevious(AppContext &ctx)
 {
     if (ctx.setlists.IsActive())
+    {
         ctx.setlists.Previous(ctx.viewer);
+        ShowUnopenedSongs(ctx.ui, ctx.setlists.GetUnopenedSongs());
+    }
     else
         ctx.viewer.PreviousPage();
 }

@@ -326,6 +326,44 @@ static void HandleGlobalShortcuts(AppContext &ctx)
 // Frame
 // =============================================================================
 
+static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
+{
+    if (ImGui::GetTime() >= ui.noticeUntil)
+        return;
+    const ImVec2 ts = ImGui::CalcTextSize(ui.notice.c_str());
+    const ImVec2 min(viewport->Pos.x + (viewport->Size.x - ts.x) * 0.5f - 16.0f,
+                     viewport->Pos.y + viewport->Size.y * 0.12f);
+    const ImVec2 max(min.x + ts.x + 32.0f, min.y + ts.y + 18.0f);
+    ImDrawList *fg = ImGui::GetForegroundDrawList();
+    fg->AddRectFilled(min, max, IM_COL32(20, 22, 28, 235), 8.0f);
+    fg->AddRect(min, max, ImGui::GetColorU32(Theme::Danger), 8.0f);
+    fg->AddText(ImVec2(min.x + 16.0f, min.y + 9.0f),
+                ImGui::GetColorU32(Theme::Text), ui.notice.c_str());
+}
+
+static void RenderLoadFailedPopup(AppUiState &ui)
+{
+    if (ui.loadFailedPromptOpen)
+    {
+        ImGui::OpenPopup("Setlists Not Loaded");
+        ui.loadFailedPromptOpen = false;
+    }
+    if (ImGui::BeginPopupModal("Setlists Not Loaded", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::TextUnformatted(
+            "Your saved setlists could not be read. The file may be damaged,\n"
+            "or it may come from a newer version of PDF Manager.\n\n"
+            "The file has not been changed. If you save new setlists, it will\n"
+            "first be copied to a file ending in .unreadable, next to:");
+        ImGui::TextDisabled("%s", SetlistManager::GetDefaultSavePath().c_str());
+        ImGui::Spacing();
+        if (PrimaryButton("OK", ImVec2(120.0f, 0.0f)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
 void RenderApp(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
@@ -362,7 +400,9 @@ void RenderApp(AppContext &ctx)
         RenderCanvas(ctx, layout);
         RenderInspector(ctx, layout);
         RenderSplitters(ctx, layout);
+        RenderLoadFailedPopup(ui);
     }
+    RenderNotice(ui, viewport);
 
     HandleGlobalShortcuts(ctx);
     TickAutosave(ctx);

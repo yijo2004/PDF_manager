@@ -130,6 +130,7 @@ int main(int, char **)
                 uiState.selectedSetlistIndex = 0;
             }
         }
+        uiState.loadFailedPromptOpen = setlistManager.HasUnreadableSaveFile();
     }
 
     while (!glfwWindowShouldClose(window))
@@ -172,8 +173,10 @@ int main(int, char **)
         glfwSwapBuffers(window);
     }
 
-    // Auto-save setlists on exit
-    if (uiState.autoSaveSetlists)
+    // Auto-save setlists on exit. If the saved file could not be read, leave
+    // it alone unless the user actually changed something.
+    if (uiState.autoSaveSetlists &&
+        (uiState.setlistsDirty || !setlistManager.HasUnreadableSaveFile()))
     {
         std::string savePath = SetlistManager::GetDefaultSavePath();
         if (setlistManager.SaveToFile(savePath))

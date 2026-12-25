@@ -8,6 +8,32 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The app itself only builds on Windows and macOS. The core library and its
+# tests have no GUI or PDFium dependency and build on any platform.
+if(WIN32 OR APPLE)
+    set(PDF_MANAGER_APP_SUPPORTED ON)
+else()
+    set(PDF_MANAGER_APP_SUPPORTED OFF)
+endif()
+option(PDF_MANAGER_BUILD_APP "Build the desktop app" ${PDF_MANAGER_APP_SUPPORTED})
+option(PDF_MANAGER_BUILD_TESTS "Build the unit tests" ON)
+
+add_library(pdf_core STATIC
+    src/setlist_gen.cpp
+    src/setlist_gen.h
+    src/document_viewer.h
+)
+target_include_directories(pdf_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+
+if(PDF_MANAGER_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+if(NOT PDF_MANAGER_BUILD_APP)
+    return()
+endif()
+
 # -----------------------------------------------------------------------------
 # 1. Setup Paths (Manual Layout)
 # -----------------------------------------------------------------------------
@@ -104,7 +130,6 @@ set(APP_SOURCES
     src/ui_inspector.cpp
     src/pdf_viewer.cpp
     src/pdf_library.cpp
-    src/setlist_gen.cpp
 )
 
 # File dialogs have native implementations on Windows and macOS. Other
@@ -127,7 +152,6 @@ set(APP_HEADERS
     src/pdf_viewer.h
     src/pdf_library.h
     src/file_dialog.h
-    src/setlist_gen.h
 )
 
 if(APPLE)
@@ -153,6 +177,7 @@ endif()
 
 # Include src directory for our headers
 target_include_directories(PdfApp PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(PdfApp PRIVATE pdf_core)
 
 # -----------------------------------------------------------------------------
 # 4. Platform-specific linking and packaging
