@@ -136,6 +136,7 @@ endif()
 set(APP_SOURCES
     src/main.cpp
     src/app_init.cpp
+    src/fullscreen.cpp
     src/ui_theme.cpp
     src/ui_actions.cpp
     src/ui_app.cpp
@@ -168,6 +169,7 @@ set(UI_FONT_FILES
 
 set(APP_HEADERS
     src/app_init.h
+    src/fullscreen.h
     src/ui_state.h
     src/ui_theme.h
     src/ui_actions.h

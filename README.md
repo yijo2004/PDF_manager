@@ -3,6 +3,32 @@
 PDF Manager is a desktop PDF viewer and setlist manager built with C++20,
 Dear ImGui, PDFium, GLFW, and OpenGL 3.
 
+## Using the App
+
+1. Choose the folder with your charts. Every PDF in it becomes a song.
+2. Make a setlist with **New setlist**, then add songs from the list beside it:
+   click a song to look at it, press **Add** or double-click to put it at the
+   end, or drag it to where you want it.
+3. Click a song to open it. Click its name, key, tempo or notes to edit them.
+   Key, tempo and notes are remembered for the next time you add that chart.
+4. Press **Perform** (F5) to fill the screen with the chart.
+
+| Key | Action |
+| --- | --- |
+| Left / Right, Page Up / Page Down | Turn the page, through the whole setlist |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
+| Delete | Remove the song you last clicked from the setlist |
+| Ctrl+B, Ctrl+I | Show or hide the panel, the notes |
+| Ctrl+S, Ctrl+O, Ctrl+, | Save, choose charts folder, Preferences |
+| F5 | Start or leave Perform |
+
+In Perform, Space and Up / Down also turn pages, as does clicking the left or
+right half of the screen. N shows all notes, U hides the next song, and Esc
+leaves. On macOS, use Cmd instead of Ctrl.
+
+Setlists are saved in a format that older versions of the app can't open. The
+first save keeps the old file next to the new one, as `setlists.dat.v4`.
+
 ## Supported Platforms
 
 | Platform | Architecture | Toolchain |
@@ -22,8 +48,9 @@ dependencies are handled differently:
 - **Windows:** GLFW headers/libraries and PDFium headers/import library are read
   from `vendor/`. The runtime `pdfium.dll` is stored at the repository root.
 
-Both builds require `font.ttf` at the repository root. CMake packages the font
-and PDFium runtime with the application automatically.
+The interface uses IBM Plex Sans KR from `src/assets/fonts/`, with `font.ttf` at
+the repository root for characters it lacks. CMake packages the fonts and the
+PDFium runtime with the application automatically.
 
 ## Build on macOS
 
@@ -57,7 +84,7 @@ cmake --build build-macos-release --target PdfApp --parallel
 open "build-macos-release/PDF Manager.app"
 ```
 
-The result is a self-contained application bundle containing `font.ttf` and
+The result is a self-contained application bundle containing the fonts and
 `libpdfium.dylib`:
 
 ```text
@@ -94,7 +121,7 @@ cmake --build build-windows --config Release --target PdfApp --parallel
 .\build-windows\Release\PdfApp.exe
 ```
 
-CMake copies `pdfium.dll` and `font.ttf` beside the executable after each
+CMake copies `pdfium.dll` and the fonts beside the executable after each
 build.
 
 ## Tests
@@ -129,6 +156,8 @@ the tests on Linux, on every push (`.github/workflows/build.yml`).
   fullscreen Space. Native fullscreen can leave the deprecated NSOpenGL/GLFW
   surface rendering without functional keyboard or mouse input on current
   macOS versions.
+- Perform covers the screen with a borderless window on both platforms, for the
+  same reason. On macOS it also hides the Dock and menu bar.
 - ImGui panels can dock inside the main window on both platforms. Detached
   operating-system windows are disabled on macOS and remain available on
   Windows.
@@ -144,7 +173,8 @@ macos/               macOS bundle metadata
 vendor/imgui/        Dear ImGui source and backends
 vendor/glfw/         Windows GLFW headers and libraries
 vendor/pdfium/       Windows PDFium headers and import library
-font.ttf             Runtime UI font
+src/assets/fonts/    UI fonts and their license
+font.ttf             Fallback font for other characters
 pdfium.dll           Windows PDFium runtime
 CMakeLists.txt       Cross-platform build configuration
 ```

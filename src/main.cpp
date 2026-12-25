@@ -21,6 +21,7 @@
 #include <string>
 
 #include "app_init.h"
+#include "fullscreen.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -138,6 +139,7 @@ int main(int, char **)
         }
 
         glfwSwapBuffers(window);
+        SetPerformFullscreen(window, uiState.performMode);
     }
 
     // ConfirmExit() has dealt with unsaved changes. This also moves setlists

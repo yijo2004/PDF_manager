@@ -22,3 +22,11 @@ void ConfigureMacOSWindow(GLFWwindow *window)
     behavior |= NSWindowCollectionBehaviorFullScreenNone;
     [cocoaWindow setCollectionBehavior:behavior];
 }
+
+void SetMacOSMenuBarHidden(bool hidden)
+{
+    [NSApp setPresentationOptions:hidden
+                                      ? (NSApplicationPresentationHideDock |
+                                         NSApplicationPresentationHideMenuBar)
+                                      : NSApplicationPresentationDefault];
+}
