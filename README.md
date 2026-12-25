@@ -109,6 +109,9 @@ cmake --build build/tests --config Debug
 ctest --test-dir build/tests -C Debug --output-on-failure
 ```
 
+GitHub Actions builds the app and runs the tests on Windows and macOS, and runs
+the tests on Linux, on every push (`.github/workflows/build.yml`).
+
 ## Debug and Release Differences
 
 - **Debug** prioritizes debugging: compiler optimizations are reduced and debug

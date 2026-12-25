@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows app and tests
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check the packaged files
+        shell: bash
+        run: ls -l build/Release/PdfApp.exe build/Release/pdfium.dll build/Release/font.ttf
+
+  macos:
+    name: macOS app and tests
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh macos/build.sh
+      - run: ctest --test-dir build-macos --output-on-failure
+      - name: Check the app bundle
+        run: |
+          app="build-macos/PDF Manager.app"
+          ls -l "$app/Contents/Resources/font.ttf" "$app/Contents/Frameworks/libpdfium.dylib"
+          codesign --verify --deep "$app"
+
+  linux:
+    name: Linux tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-Wall -Wextra -Werror -fsanitize=address,undefined"
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
