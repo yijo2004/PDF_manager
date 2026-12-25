@@ -51,6 +51,9 @@ struct AppUiState
     int autoFontSizePx = 24;
     bool perfShowNextUp = true;
     bool perfTwoPages = true;
+    bool perfShowNotes = true;
+    /** Cover the whole screen instead of only the window. */
+    bool perfFullscreen = false;
 
     // Setlists and songs are referred to by id, which survives undo.
     uint64_t openSetlistId = 0;
@@ -70,7 +73,6 @@ struct AppUiState
 
     // Performance mode
     bool performMode = false;
-    bool perfNotesOpen = false;
     double perfLastActivity = 0.0;
 
     // Editing

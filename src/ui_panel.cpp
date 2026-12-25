@@ -244,7 +244,8 @@ static void DrawFooter(AppContext &ctx, float width)
             (std::min)(ButtonWidth("Add songs", Icon::Plus), inner * 0.55f);
         const Setlist *setlist = OpenedSetlist(ctx);
         ImGui::BeginDisabled(!setlist || setlist->GetItemCount() == 0);
-        if (PrimaryButton("Perform", ImVec2(inner - addW - gap, buttonH)))
+        if (PrimaryButton("Perform", ImVec2(inner - addW - gap, buttonH)) &&
+            !IsRepeatedClick())
             Later([&ctx] { EnterPerformMode(ctx); });
         ImGui::EndDisabled();
         ImGui::SameLine(0.0f, gap);
@@ -254,7 +255,8 @@ static void DrawFooter(AppContext &ctx, float width)
     else
     {
         ImGui::BeginDisabled(!ctx.viewer.IsLoaded());
-        if (PrimaryButton("Perform", ImVec2(inner, buttonH)))
+        if (PrimaryButton("Perform", ImVec2(inner, buttonH)) &&
+            !IsRepeatedClick())
             Later([&ctx] { EnterPerformMode(ctx); });
         ImGui::EndDisabled();
     }

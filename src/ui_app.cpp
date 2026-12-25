@@ -275,7 +275,9 @@ static void HandleGlobalShortcuts(AppContext &ctx)
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             ExitPerformMode(ctx);
         if (ImGui::IsKeyPressed(ImGuiKey_N, false))
-            ui.perfNotesOpen = !ui.perfNotesOpen;
+            ui.perfShowNotes = !ui.perfShowNotes;
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false))
+            ui.perfFullscreen = !ui.perfFullscreen;
         if (ImGui::IsKeyPressed(ImGuiKey_U, false))
             ui.perfShowNextUp = !ui.perfShowNextUp;
     }
@@ -301,6 +303,12 @@ static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
     fg->AddRect(min, max, ImGui::GetColorU32(Theme::Danger), 4.0f);
     fg->AddText(nullptr, 0.0f, ImVec2(min.x + padX, min.y + padY),
                 ImGui::GetColorU32(Theme::Text), ui.notice.c_str(), nullptr, maxW);
+}
+
+bool IsRepeatedClick()
+{
+    return ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+           ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] > 1;
 }
 
 bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags)

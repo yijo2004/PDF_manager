@@ -14,7 +14,7 @@ Dear ImGui, PDFium, GLFW, and OpenGL 3.
 4. Click a song to open it. Its name, key, tempo and notes are in **Song
    details** on the right; Tab moves to the next field. Key, tempo and notes are
    remembered for the next time you add that chart.
-5. Press **Perform** (F5) to fill the screen with the chart.
+5. Press **Perform** (F5) to show only the chart and your notes for the song.
 
 | Key | Action |
 | --- | --- |
@@ -26,8 +26,8 @@ Dear ImGui, PDFium, GLFW, and OpenGL 3.
 | F5 | Start or leave Perform |
 
 In Perform, Space and Up / Down also turn pages, as does clicking the left or
-right half of the screen. N shows all notes, U hides the next song, and Esc
-leaves. On macOS, use Cmd instead of Ctrl.
+right half of the chart. F fills the whole screen or goes back to the window, N
+hides the notes, and U hides the next song. **Exit** or Esc leaves. On macOS, use Cmd instead of Ctrl.
 
 Setlists are saved in a format that older versions of the app can't open. The
 first save keeps the old file next to the new one, as `setlists.dat.v4`.
@@ -159,8 +159,8 @@ the tests on Linux, on every push (`.github/workflows/build.yml`).
   fullscreen Space. Native fullscreen can leave the deprecated NSOpenGL/GLFW
   surface rendering without functional keyboard or mouse input on current
   macOS versions.
-- Perform covers the screen with a borderless window on both platforms, for the
-  same reason. On macOS it also hides the Dock and menu bar.
+- In full screen, Perform covers the screen with a borderless window on both
+  platforms, for the same reason. On macOS it also hides the Dock and menu bar.
 - On Windows, menus and tooltips can extend past the edge of the main window. On
   macOS they stay inside it.
 - macOS produces an application bundle named `PDF Manager.app`; Windows

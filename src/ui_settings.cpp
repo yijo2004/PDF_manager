@@ -92,6 +92,9 @@ void RenderSettingsPopup(AppUiState &uiState)
                                &uiState.perfTwoPages);
     changed |= ImGui::Checkbox("Show the next song in Perform",
                                &uiState.perfShowNextUp);
+    changed |= ImGui::Checkbox("Show notes in Perform", &uiState.perfShowNotes);
+    changed |= ImGui::Checkbox("Fill the whole screen in Perform",
+                               &uiState.perfFullscreen);
     changed |= ImGui::Checkbox("Reopen the last setlist",
                                &uiState.restoreLastSession);
     changed |= ImGui::Checkbox("Save setlists automatically",
@@ -169,6 +172,10 @@ void LoadUiSettings(AppUiState &uiState)
             uiState.perfTwoPages = value == "1";
         else if (key == "perfShowNextUp")
             uiState.perfShowNextUp = value == "1";
+        else if (key == "perfShowNotes")
+            uiState.perfShowNotes = value == "1";
+        else if (key == "perfFullscreen")
+            uiState.perfFullscreen = value == "1";
         else if (key == "fitMode")
             uiState.fitMode =
                 value == "width" ? FitMode::Width : FitMode::Page;
@@ -210,6 +217,8 @@ void SaveUiSettings(const AppUiState &uiState)
     out << "pageStrip=" << uiState.showPageStrip << "\n";
     out << "perfTwoPages=" << uiState.perfTwoPages << "\n";
     out << "perfShowNextUp=" << uiState.perfShowNextUp << "\n";
+    out << "perfShowNotes=" << uiState.perfShowNotes << "\n";
+    out << "perfFullscreen=" << uiState.perfFullscreen << "\n";
     out << "fitMode=" << (uiState.fitMode == FitMode::Width ? "width" : "page")
         << "\n";
     out << "autoSaveSetlists=" << uiState.autoSaveSetlists << "\n";

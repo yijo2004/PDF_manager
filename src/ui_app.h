@@ -74,6 +74,11 @@ void HandleSongRename(AppContext &ctx, EditEvent event, int setlistIndex,
  * cleared. If this returns true, call ImGui::EndPopup().
  */
 bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags = 0);
+/**
+ * True for the second click of a double click. Perform and Exit are in the same
+ * place, so a double click on one would otherwise also press the other.
+ */
+bool IsRepeatedClick();
 /** True while a menu or prompt is open. */
 bool PopupOpen();
 

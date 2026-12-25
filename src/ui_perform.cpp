@@ -82,24 +82,33 @@ void DrawBar(AppContext &ctx, ImVec2 pos, ImVec2 size, bool pointerActive)
     const SetlistItem *next = ctx.setlists.GetNextItem();
     const float pad = Ui(24.0f);
     const float gap = Ui(28.0f);
+    const float buttonH = Ui(38.0f);
+    const float buttonY = pos.y + (size.y - buttonH) * 0.5f;
+    float x = pos.x + pad;
     float right = pos.x + size.x - pad;
+
+    // Always there, and where the Perform button was.
+    const float exitW = Ui(76.0f);
+    ImGui::SetCursorScreenPos(ImVec2(x, buttonY));
+    if (SecondaryButton("Exit", ImVec2(exitW, buttonH)) && !IsRepeatedClick())
+        Later([&ctx] { ExitPerformMode(ctx); });
+    TooltipIfHovered("Leave Perform (Esc)");
+    x += exitW + gap;
 
     if (pointerActive)
     {
-        const float exitW = Ui(76.0f);
-        const float exitH = Ui(38.0f);
-        ImGui::SetCursorScreenPos(
-            ImVec2(right - exitW, pos.y + (size.y - exitH) * 0.5f));
-        if (SecondaryButton("Exit", ImVec2(exitW, exitH)))
-            Later([&ctx] { ExitPerformMode(ctx); });
-        TooltipIfHovered("Leave Perform (Esc)");
-        right -= exitW + gap;
+        const char *label = ctx.ui.perfFullscreen ? "Use window" : "Full screen";
+        const float buttonW = ButtonWidth(label);
+        ImGui::SetCursorScreenPos(ImVec2(right - buttonW, buttonY));
+        if (SecondaryButton(label, ImVec2(buttonW, buttonH)))
+            Later([&ctx] { ctx.ui.perfFullscreen = !ctx.ui.perfFullscreen; });
+        TooltipIfHovered("Fill the screen or only the window (F)");
+        right -= buttonW + gap;
     }
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     PushText(TextStyle::Bar);
     const float y = pos.y + (size.y - ImGui::GetFontSize()) * 0.5f;
-    float x = pos.x + pad;
     const auto draw = [&](const std::string &text, float width,
                           const ImVec4 &color) {
         TextClipped(dl, ImVec2(x, y), width, ImGui::GetColorU32(color),
@@ -138,32 +147,44 @@ void DrawBar(AppContext &ctx, ImVec2 pos, ImVec2 size, bool pointerActive)
         }
     }
 
-    if (item && !item->notes.empty() && right - x >= Ui(60.0f))
+    if (item && !item->notes.empty() && !ctx.ui.perfShowNotes &&
+        right - x >= Ui(60.0f))
         draw(OneLine(item->notes), right - x, Theme::TextDim);
     PopText();
 }
 
-void DrawFullNotes(const std::string &notes, ImVec2 viewPos, float viewW,
-                   float bottom)
+ImVec2 NotesPadding() { return ImVec2(Ui(24.0f), Ui(16.0f)); }
+
+float NotesHeight(const std::string &notes, float width)
 {
-    const float pad = Ui(24.0f);
-    const float width = (std::min)(Ui(760.0f), viewW);
     PushText(TextStyle::Bar);
-    const float textH =
-        ImGui::CalcTextSize(notes.c_str(), nullptr, false, width - pad * 2.0f).y;
+    const ImVec2 pad = NotesPadding();
     const float height =
-        (std::min)(textH + pad * 2.0f, (bottom - viewPos.y) * 0.6f);
-    ImGui::SetNextWindowPos(ImVec2(viewPos.x, bottom - height));
-    ImGui::SetNextWindowSize(ImVec2(width, height));
+        ImGui::CalcTextSize(notes.c_str(), nullptr, false, width - pad.x * 2.0f)
+            .y +
+        pad.y * 2.0f;
+    PopText();
+    return height;
+}
+
+/** The notes of a song, scrolling if they don't fit. */
+void DrawNotes(const SetlistItem &item, ImVec2 pos, ImVec2 size)
+{
+    // Each song has its own window, so that each starts at the top.
+    const std::string id = "##PerformNotes" + std::to_string(item.id);
+    PushText(TextStyle::Bar);
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::NotesBg);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-    ImGui::Begin("##PerformNotes", nullptr,
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, NotesPadding());
+    ImGui::Begin(id.c_str(), nullptr,
                  (kPerformFlags & ~ImGuiWindowFlags_NoScrollbar &
-                  ~ImGuiWindowFlags_NoBringToFrontOnFocus));
+                  ~ImGuiWindowFlags_NoBringToFrontOnFocus) |
+                     ImGuiWindowFlags_NoFocusOnAppearing);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(notes.c_str());
+    ImGui::TextUnformatted(item.notes.c_str());
     ImGui::PopTextWrapPos();
     ImGui::End();
     PopText();
@@ -179,12 +200,39 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     const float barH = Ui(58.0f);
     const float gap = Ui(12.0f);
     const ImVec2 pagesPos(pos.x, pos.y + Ui(10.0f));
-    const ImVec2 pagesSize(size.x, size.y - barH - Ui(10.0f));
+    ImVec2 pagesSize(size.x, size.y - barH - Ui(10.0f));
 
     // Two pages for the whole file or for none of it, so that turning a page
     // never changes which pages belong together.
     const bool pair = ui.perfTwoPages &&
                       PairFits(viewer.GetPageSizes(), pagesSize.x, pagesSize.y, gap);
+
+    // Notes go beside the pages if there is room, or else below them. They never
+    // cover the music.
+    const SetlistItem *item = ctx.setlists.GetActiveItem();
+    const bool showNotes = ui.perfShowNotes && item && !item->notes.empty();
+    ImVec2 notesPos;
+    ImVec2 notesSize;
+    if (showNotes)
+    {
+        const float free = static_cast<float>(
+            FreeWidth(viewer.GetPageSizes(), pair ? 2 : 1, pagesSize.x - gap,
+                      pagesSize.y, gap));
+        if (free >= Ui(220.0f))
+        {
+            notesSize = ImVec2((std::min)(free, Ui(380.0f)), size.y - barH);
+            notesPos = ImVec2(pos.x + size.x - notesSize.x, pos.y);
+            pagesSize.x -= notesSize.x + gap;
+        }
+        else
+        {
+            notesSize = ImVec2(size.x, (std::min)(NotesHeight(item->notes, size.x),
+                                                  pagesSize.y * 0.3f));
+            notesPos = ImVec2(pos.x, pos.y + size.y - barH - notesSize.y);
+            pagesSize.y -= notesSize.y + gap;
+        }
+    }
+
     viewer.SetPagesPerView(pair ? 2 : 1);
     viewer.Update();
 
@@ -197,9 +245,10 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
 
     DrawPages(viewer, pagesPos, pagesSize, gap);
     ImGui::SetCursorScreenPos(pos);
-    if (ImGui::InvisibleButton("##pages", ImVec2(size.x, size.y - barH)))
+    if (ImGui::InvisibleButton("##pages", ImVec2(pagesSize.x, size.y - barH)))
     {
-        const bool forward = ImGui::GetMousePos().x >= pos.x + size.x * 0.5f;
+        const bool forward =
+            ImGui::GetMousePos().x >= pos.x + pagesSize.x * 0.5f;
         Later([&ctx, forward] {
             if (forward && CanGoNext(ctx))
                 GoNext(ctx);
@@ -211,7 +260,6 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
             pointerActive);
     ImGui::End();
 
-    const SetlistItem *item = ctx.setlists.GetActiveItem();
-    if (ui.perfNotesOpen && item && !item->notes.empty())
-        DrawFullNotes(item->notes, pos, size.x, pos.y + size.y - barH);
+    if (showNotes)
+        DrawNotes(*item, notesPos, notesSize);
 }
