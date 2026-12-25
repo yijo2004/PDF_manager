@@ -21,6 +21,7 @@
 void MarkSetlistsDirty(AppUiState &ui)
 {
     ui.setlistsDirty = true;
+    ui.setlistsRevision++;
     ui.setlistsDirtyAt = ImGui::GetTime();
 }
 
@@ -152,7 +153,9 @@ void NoticeUnreadableFiles(AppContext &ctx)
 
 void OpenLibraryFolder(AppContext &ctx)
 {
-    const std::string folderPath = FileDialog::OpenFolder();
+    std::string folderPath;
+    if (!FileDialog::OpenFolder(folderPath))
+        ShowNotice(ctx.ui, "The folder picker can't be opened");
     if (folderPath.empty() || !ctx.library.LoadFolder(folderPath))
         return;
     NoticeUnreadableFiles(ctx);
@@ -589,6 +592,13 @@ void GoPrevious(AppContext &ctx)
     }
     else
         ctx.viewer.PreviousPage();
+}
+
+void PrepareNextSong(AppContext &ctx)
+{
+    const SetlistItem *next =
+        FollowsSetlist(ctx) ? ctx.setlists.GetNextItem() : nullptr;
+    ctx.viewer.Prepare(next ? next->fullPath : "");
 }
 
 void EnterPerformMode(AppContext &ctx)

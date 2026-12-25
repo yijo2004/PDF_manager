@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <climits>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,8 @@ void DrawFolder(AppContext &ctx, size_t folderIndex)
     ImGui::PopID();
 }
 
+constexpr float kSetlistRowHeight = 78.0f;
+
 std::string SongNames(const Setlist &setlist, const char *separator)
 {
     std::string text;
@@ -149,6 +152,57 @@ std::string SongNames(const Setlist &setlist, const char *separator)
     return text;
 }
 
+/** What the list shows. Only worked out again when something changed. */
+struct ShownSetlists
+{
+    unsigned int revision = UINT_MAX;
+    std::string query;
+    std::string folder;
+    /** Songs of every setlist, by index. */
+    std::vector<std::string> songs;
+    /** Indices of the setlists to list. */
+    std::vector<size_t> indices;
+};
+ShownSetlists g_shown;
+
+void UpdateShown(const AppContext &ctx)
+{
+    ShownSetlists &shown = g_shown;
+    const std::string &folder = ctx.ui.homeFolder;
+    const bool changed = shown.revision != ctx.ui.setlistsRevision;
+    if (!changed && shown.query == g_query && shown.folder == folder)
+        return;
+    shown.revision = ctx.ui.setlistsRevision;
+    shown.query = g_query;
+    shown.folder = folder;
+
+    const auto &setlists = ctx.setlists.GetSetlists();
+    if (changed)
+    {
+        shown.songs.clear();
+        for (const Setlist &setlist : setlists)
+            shown.songs.push_back(SongNames(setlist, ", "));
+    }
+    if (g_query[0])
+    {
+        std::vector<std::string> names;
+        std::vector<std::string> songs;
+        for (const Setlist &setlist : setlists)
+        {
+            names.push_back(setlist.GetName());
+            songs.push_back(SongNames(setlist, "\n"));
+        }
+        shown.indices = SearchNames(names, songs, g_query);
+        return;
+    }
+    shown.indices.clear();
+    for (size_t i = 0; i < setlists.size(); i++)
+    {
+        if (folder.empty() || setlists[i].GetFolder() == folder)
+            shown.indices.push_back(i);
+    }
+}
+
 /** Name, songs, and either a count or what can be done with the setlist. */
 void DrawSetlistRow(AppContext &ctx, int index, bool showFolder)
 {
@@ -159,7 +213,7 @@ void DrawSetlistRow(AppContext &ctx, int index, bool showFolder)
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImGui::PushID(static_cast<int>(setlist.GetId()));
 
-    const ListRowState row = ListRow("##setlist", width, Ui(78.0f));
+    const ListRowState row = ListRow("##setlist", width, Ui(kSetlistRowHeight));
     DragSource(kDragSetlist, index, setlist.GetName());
     dl->AddLine(ImVec2(row.min.x, row.Bottom()),
                 ImVec2(row.min.x + width, row.Bottom()),
@@ -230,11 +284,10 @@ void DrawSetlistRow(AppContext &ctx, int index, bool showFolder)
     const EditEvent event = EditableText("##name", name, options);
     PopText();
     HandleSetlistRename(ctx, event, index, name);
-    const std::string songs = setlist.GetItemCount() == 0
-                                  ? "No songs yet"
-                                  : SongNames(setlist, ", ");
+    const std::string &songs = g_shown.songs[static_cast<size_t>(index)];
     TextClipped(dl, ImVec2(row.min.x + pad, row.min.y + Ui(41.0f)), textW,
-                ImGui::GetColorU32(Theme::TextDim), songs.c_str());
+                ImGui::GetColorU32(Theme::TextDim),
+                setlist.GetItemCount() == 0 ? "No songs yet" : songs.c_str());
 
     if (row.clicked)
         Later([&ctx, index] { OpenSetlist(ctx, index); });
@@ -348,7 +401,6 @@ void DrawFolders(AppContext &ctx, float footerH)
 void DrawSetlists(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    const auto &setlists = ctx.setlists.GetSetlists();
     const float width = ImGui::GetWindowWidth();
     const float height = ImGui::GetWindowHeight();
     const float pad = Ui(28.0f);
@@ -419,31 +471,19 @@ void DrawSetlists(AppContext &ctx)
         ImVec2(window.x + width, window.y + top - 1.0f),
         ImGui::GetColorU32(ImGuiCol_Separator));
 
-    std::vector<size_t> shown;
-    if (searching)
-    {
-        std::vector<std::string> names;
-        std::vector<std::string> songs;
-        for (const Setlist &setlist : setlists)
-        {
-            names.push_back(setlist.GetName());
-            songs.push_back(SongNames(setlist, "\n"));
-        }
-        shown = SearchNames(names, songs, g_query);
-    }
-    else
-    {
-        for (size_t i = 0; i < setlists.size(); i++)
-        {
-            if (!inFolder || setlists[i].GetFolder() == ui.homeFolder)
-                shown.push_back(i);
-        }
-    }
+    UpdateShown(ctx);
+    const std::vector<size_t> &shown = g_shown.indices;
 
     ImGui::SetCursorPos(ImVec2(0.0f, top));
     ImGui::BeginChild("##setlists", ImVec2(width, height - top));
-    for (size_t index : shown)
-        DrawSetlistRow(ctx, static_cast<int>(index), !inFolder);
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(shown.size()), Ui(kSetlistRowHeight));
+    while (clipper.Step())
+    {
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            DrawSetlistRow(ctx, static_cast<int>(shown[static_cast<size_t>(i)]),
+                           !inFolder);
+    }
     if (shown.empty() && searching)
     {
         ImGui::SetCursorPos(ImVec2(pad, Ui(24.0f)));

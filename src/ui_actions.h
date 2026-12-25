@@ -90,6 +90,8 @@ bool CanGoNext(const AppContext &ctx);
 bool CanGoPrevious(const AppContext &ctx);
 void GoNext(AppContext &ctx);
 void GoPrevious(AppContext &ctx);
+/** Have the viewer load the next song ahead of time; call once per frame. */
+void PrepareNextSong(AppContext &ctx);
 
 void EnterPerformMode(AppContext &ctx);
 void ExitPerformMode(AppContext &ctx);

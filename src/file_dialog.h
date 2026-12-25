@@ -2,28 +2,12 @@
 
 #include <string>
 
-/**
- * @brief Platform-specific file dialog utilities.
- */
+/** Native dialogs. See file_dialog_windows.cpp and file_dialog_macos.mm. */
 namespace FileDialog
 {
-    /**
-     * @brief Open a native file dialog to select a PDF file.
-     * @return The selected file path (UTF-8 encoded), or empty string if cancelled.
-     */
-    std::string OpenPDF();
-    
-    /**
-     * @brief Open a native file dialog to select any file with custom filters.
-     * @param filterName Display name for the filter (e.g., "Text Files")
-     * @param filterPattern File pattern (e.g., "*.txt")
-     * @return The selected file path (UTF-8 encoded), or empty string if cancelled.
-     */
-    std::string Open(const char* filterName, const char* filterPattern);
-    
-    /**
-     * @brief Open a native folder selection dialog.
-     * @return The selected folder path (UTF-8 encoded), or empty string if cancelled.
-     */
-    std::string OpenFolder();
+/**
+ * Ask for a folder. `path` (UTF-8) is left empty if the user cancels.
+ * Returns false if the dialog can't be shown.
+ */
+bool OpenFolder(std::string &path);
 }

@@ -303,16 +303,19 @@ static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
                 ImGui::GetColorU32(Theme::Text), ui.notice.c_str(), nullptr, maxW);
 }
 
+bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags)
+{
+    if (open)
+        ImGui::OpenPopup(title);
+    open = false;
+    return ImGui::BeginPopupModal(title, nullptr,
+                                  ImGuiWindowFlags_AlwaysAutoResize | flags);
+}
+
 static void RenderUnsavedPopup(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    if (ui.unsavedPromptOpen)
-    {
-        ImGui::OpenPopup("Unsaved changes");
-        ui.unsavedPromptOpen = false;
-    }
-    if (ImGui::BeginPopupModal("Unsaved changes", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize))
+    if (BeginPrompt("Unsaved changes", ui.unsavedPromptOpen))
     {
         ImGui::TextUnformatted("Save changes to your setlists before closing?");
         if (ui.saveFailed)
@@ -340,13 +343,7 @@ static void RenderUnsavedPopup(AppContext &ctx)
 static void RenderLoadFailedPopup(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    if (ui.loadFailedPromptOpen)
-    {
-        ImGui::OpenPopup("Setlists not loaded");
-        ui.loadFailedPromptOpen = false;
-    }
-    if (ImGui::BeginPopupModal("Setlists not loaded", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize))
+    if (BeginPrompt("Setlists not loaded", ui.loadFailedPromptOpen))
     {
         ImGui::TextUnformatted(
             "Your saved setlists could not be read. The file may be damaged,\n"
@@ -399,4 +396,5 @@ void RenderApp(AppContext &ctx)
         CommitTyping(ctx);
     HandleGlobalShortcuts(ctx);
     TickAutosave(ctx);
+    PrepareNextSong(ctx);
 }

@@ -21,8 +21,10 @@
 #include <string>
 
 #include "app_init.h"
+#include "frame_pacer.h"
 #include "fullscreen.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "pdf_library.h"
@@ -48,6 +50,28 @@ static void CaptureSessionState(AppContext &ctx)
         setlist = OpenedSetlist(ctx, &index);
     ui.lastSetlistIndex = setlist ? index : -1;
     ui.lastSetlistName = setlist ? setlist->GetName() : "";
+}
+
+/** True if the coming frames could look different from the last one. */
+static bool SomethingHappened(GLFWwindow *window, const PdfViewer &viewer)
+{
+    static int lastWidth = 0;
+    static int lastHeight = 0;
+    static unsigned int lastRenderCount = 0;
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    bool happened = width != lastWidth || height != lastHeight ||
+                    viewer.GetRenderCount() != lastRenderCount ||
+                    !ImGui::GetCurrentContext()->InputEventsQueue.empty();
+    lastWidth = width;
+    lastHeight = height;
+    lastRenderCount = viewer.GetRenderCount();
+
+    // Holding a key or button repeats without sending anything new.
+    for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key++)
+        happened = happened || ImGui::IsKeyDown(static_cast<ImGuiKey>(key));
+    return happened;
 }
 
 int main(int, char **)
@@ -94,9 +118,18 @@ int main(int, char **)
     }
 
     bool wasFocused = true;
+    FramePacer pacer;
     while (true)
     {
-        glfwPollEvents();
+        const double wait =
+            pacer.WaitTime(glfwGetTime(),
+                           glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0);
+        if (wait > 0.0)
+            glfwWaitEventsTimeout(wait); // returns early on input
+        else
+            glfwPollEvents();
+        if (SomethingHappened(window, viewer))
+            pacer.NoteActivity(glfwGetTime());
         // Charts may have been moved while another app was in front.
         const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
         if (focused && !wasFocused)

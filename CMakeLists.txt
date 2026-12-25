@@ -34,6 +34,7 @@ add_library(pdf_core STATIC
     src/setlist_history.h
     src/page_spread.cpp
     src/page_spread.h
+    src/frame_pacer.h
     src/song_search.cpp
     src/song_search.h
     src/document_viewer.h
@@ -151,15 +152,13 @@ set(APP_SOURCES
     src/pdf_viewer.cpp
 )
 
-# File dialogs have native implementations on Windows and macOS. Other
-# platforms continue to use the existing stub implementation.
 if(APPLE)
     list(APPEND APP_SOURCES
         src/file_dialog_macos.mm
         src/macos_window.mm
     )
 else()
-    list(APPEND APP_SOURCES src/file_dialog.cpp)
+    list(APPEND APP_SOURCES src/file_dialog_windows.cpp)
 endif()
 
 set(UI_FONT_FILES
@@ -204,10 +203,9 @@ target_link_libraries(PdfApp PRIVATE pdf_core)
 # 4. Platform-specific linking and packaging
 # -----------------------------------------------------------------------------
 if(WIN32)
-    # comdlg32 provides the file dialog; ole32 and shell32 provide the folder
-    # picker. Keep the existing Visual Studio library name for GLFW.
+    # ole32 and shell32 provide the folder picker. Keep the existing Visual Studio library name for GLFW.
     target_link_libraries(PdfApp PRIVATE
-        imgui ${PDFIUM_LIB} glfw3 opengl32 comdlg32 ole32 shell32)
+        imgui ${PDFIUM_LIB} glfw3 opengl32 ole32 shell32)
 endif()
 
 if(APPLE)

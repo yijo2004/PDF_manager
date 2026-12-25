@@ -69,6 +69,11 @@ void HandleSetlistRename(AppContext &ctx, EditEvent event, int index,
                          const std::string &name);
 void HandleSongRename(AppContext &ctx, EditEvent event, int setlistIndex,
                       int itemIndex, const std::string &name);
+/**
+ * A dialog that must be answered, opened when `open` is set, which is then
+ * cleared. If this returns true, call ImGui::EndPopup().
+ */
+bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags = 0);
 /** True while a menu or prompt is open. */
 bool PopupOpen();
 
@@ -81,7 +86,7 @@ void RenderPanel(AppContext &ctx, const Layout &layout);
 void DrawAppMenu(AppContext &ctx);
 /** Actions for one setlist, shared by its right-click menu and "...". */
 void DrawSetlistActions(AppContext &ctx, int setlistIndex);
-/** Problems with saving. Returns false if there is nothing to say. */
+/** Problems with saving. Draws nothing if there are none. */
 void DrawSaveStatus(AppContext &ctx, float width);
 /** Link back to the list of setlists, with the given text. */
 void DrawBackLink(AppContext &ctx, const std::string &text, Icon icon);

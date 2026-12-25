@@ -93,7 +93,13 @@ size_t SetlistManager::CreateSetlist(const std::string &name)
     std::string finalName = name;
     if (finalName.empty())
     {
-        finalName = "Setlist " + std::to_string(m_setlists.size() + 1);
+        size_t number = m_setlists.size() + 1;
+        const auto taken = [&](const Setlist &setlist) {
+            return setlist.GetName() == finalName;
+        };
+        do
+            finalName = "Setlist " + std::to_string(number++);
+        while (std::any_of(m_setlists.begin(), m_setlists.end(), taken));
     }
 
     m_setlists.emplace_back(finalName);
@@ -588,6 +594,9 @@ bool SetlistManager::CanGoPrevious(const DocumentViewer &viewer) const
 //
 // V1 to V4 have no SONG lines.
 //
+// A path with a line break in it is escaped like NOTES, and its line starts with
+// SONG_ESCAPED: or ITEM_ESCAPED: instead. Other paths are never escaped.
+//
 
 namespace
 {
@@ -647,11 +656,11 @@ std::string SingleLine(std::string text)
     return text;
 }
 
-std::string EscapeNotes(const std::string &notes)
+std::string EscapeLines(const std::string &text)
 {
     std::string escaped;
-    escaped.reserve(notes.size());
-    for (char c : notes)
+    escaped.reserve(text.size());
+    for (char c : text)
     {
         if (c == '\\')
             escaped += "\\\\";
@@ -663,24 +672,34 @@ std::string EscapeNotes(const std::string &notes)
     return escaped;
 }
 
-std::string UnescapeNotes(const std::string &escaped)
+std::string UnescapeLines(const std::string &escaped)
 {
-    std::string notes;
-    notes.reserve(escaped.size());
+    std::string text;
+    text.reserve(escaped.size());
     for (size_t i = 0; i < escaped.size(); i++)
     {
         const char next = i + 1 < escaped.size() ? escaped[i + 1] : '\0';
         if (escaped[i] == '\\' && (next == 'n' || next == '\\'))
         {
-            notes += next == 'n' ? '\n' : '\\';
+            text += next == 'n' ? '\n' : '\\';
             i++;
         }
         else
         {
-            notes += escaped[i];
+            text += escaped[i];
         }
     }
-    return notes;
+    return text;
+}
+
+/** Write "<tag>:<before><path>", escaping the path if it needs that. */
+void WritePath(std::ostream &out, const char *tag, const std::string &before,
+               const std::string &path)
+{
+    if (path.find('\n') == std::string::npos)
+        out << tag << ":" << before << path << "\n";
+    else
+        out << tag << "_ESCAPED:" << before << EscapeLines(path) << "\n";
 }
 
 void WriteDetails(std::ostream &out, const SongDetails &details)
@@ -690,7 +709,7 @@ void WriteDetails(std::ostream &out, const SongDetails &details)
     if (details.bpm > 0)
         out << "BPM:" << details.bpm << "\n";
     if (!details.notes.empty())
-        out << "NOTES:" << EscapeNotes(details.notes) << "\n";
+        out << "NOTES:" << EscapeLines(details.notes) << "\n";
 }
 } // namespace
 
@@ -711,7 +730,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
 
     for (const auto &[path, details] : m_songDetails)
     {
-        out << "SONG:" << path << "\n";
+        WritePath(out, "SONG", "", path);
         WriteDetails(out, details);
     }
 
@@ -725,8 +744,7 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
             out << "IN:" << SingleLine(setlist.GetFolder()) << "\n";
         for (const auto &item : setlist.GetItems())
         {
-            out << "ITEM:" << SingleLine(item.name) << "\t" << item.fullPath
-                << "\n";
+            WritePath(out, "ITEM", SingleLine(item.name) + "\t", item.fullPath);
             WriteDetails(out, item);
         }
     }
@@ -868,11 +886,18 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         {
             details = &loadedDetails[line.substr(5)];
         }
-        else if (line.rfind("ITEM:", 0) == 0 && current)
+        else if (line.rfind("SONG_ESCAPED:", 0) == 0)
+        {
+            details = &loadedDetails[UnescapeLines(line.substr(13))];
+        }
+        else if ((line.rfind("ITEM:", 0) == 0 ||
+                  line.rfind("ITEM_ESCAPED:", 0) == 0) &&
+                 current)
         {
             // Item — format is "ITEM:<name>\t<path>"
             details = nullptr;
-            std::string rest = line.substr(5);
+            const bool escaped = line[4] == '_';
+            std::string rest = line.substr(escaped ? 13 : 5);
             size_t tabPos = rest.find('\t');
             if (tabPos != std::string::npos)
             {
@@ -880,6 +905,8 @@ int SetlistManager::ParseSaveFile(std::istream &in)
                     LegacyTextToUtf8(rest.substr(0, tabPos));
                 std::string path =
                     LegacyTextToUtf8(rest.substr(tabPos + 1));
+                if (escaped)
+                    path = UnescapeLines(path);
                 if (current->AddItem(name, path))
                     details = &current->GetItemsMut().back();
             }
@@ -912,7 +939,7 @@ int SetlistManager::ParseSaveFile(std::istream &in)
         }
         else if (line.rfind("NOTES:", 0) == 0 && details)
         {
-            details->notes = UnescapeNotes(LegacyTextToUtf8(line.substr(6)));
+            details->notes = UnescapeLines(LegacyTextToUtf8(line.substr(6)));
         }
         // Skip unknown lines gracefully
     }
