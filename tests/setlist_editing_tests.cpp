@@ -157,3 +157,41 @@ TEST(folder_names_stay_unique_and_setlists_follow_renames)
     CHECK_EQ(manager.GetSetlist(0)->GetFolder(), "");
     CHECK_EQ(manager.GetSetlistCount(), 1u);
 }
+
+TEST(added_song_starts_with_remembered_details)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "One", {"/song.pdf"});
+    CHECK(manager.SetItemDetails(0, 0, {"G", 92, "Capo 2"}));
+    AddSetlist(manager, "Two", {"/song.pdf"});
+    const SetlistItem &item = manager.GetSetlist(1)->GetItems()[0];
+    CHECK_EQ(item.key, "G");
+    CHECK_EQ(item.bpm, 92);
+    CHECK_EQ(item.notes, "Capo 2");
+}
+
+TEST(editing_details_leaves_other_setlists_alone)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "One", {"/song.pdf"});
+    manager.SetItemDetails(0, 0, {"G", 92, ""});
+    AddSetlist(manager, "Two", {"/song.pdf"});
+    manager.SetItemDetails(1, 0, {"A", 92, ""});
+    AddSetlist(manager, "Three", {"/song.pdf"});
+    CHECK_EQ(manager.GetSetlist(0)->GetItems()[0].key, "G");
+    CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].key, "A");
+    CHECK_EQ(manager.GetSetlist(2)->GetItems()[0].key, "A");
+    CHECK(!manager.SetItemDetails(0, 5, {}));
+    CHECK(!manager.SetItemDetails(9, 0, {}));
+}
+
+TEST(clearing_a_detail_is_remembered)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "One", {"/song.pdf"});
+    manager.SetItemDetails(0, 0, {"G", 92, ""});
+    manager.SetItemDetails(0, 0, {"", 92, ""});
+    AddSetlist(manager, "Two", {"/song.pdf"});
+    CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].key, "");
+    CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].bpm, 92);
+}

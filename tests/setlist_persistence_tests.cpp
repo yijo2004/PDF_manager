@@ -205,7 +205,7 @@ TEST(round_trip_preserves_everything)
 
 TEST(loads_every_older_version)
 {
-    for (const char *version : {"V1", "V2", "V3", "V4"})
+    for (const char *version : {"V1", "V2", "V3", "V4", "V5"})
     {
         TempDir dir;
         const std::string file = dir.File("setlists.dat");
@@ -286,4 +286,101 @@ TEST(folder_without_its_own_line_is_recreated)
     CHECK(manager.LoadFromFile(file));
     CHECK_EQ(manager.GetFolders().size(), 1u);
     CHECK_EQ(manager.GetFolders()[0].name, "Tour");
+}
+
+// --- Remembered song details --------------------------------------------------
+
+namespace
+{
+const std::string kOldFile = "SETLISTS_V4\nSETLIST:Gig\n"
+                             "ITEM:Song\t/song.pdf\nKEY:G\nEND\n";
+}
+
+TEST(old_files_teach_song_details)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    WriteFile(file, "SETLISTS_V4\nSETLIST:A\nITEM:Song\t/song.pdf\nKEY:G\n"
+                    "SETLIST:B\nITEM:Song\t/song.pdf\nBPM:80\nEND\n");
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(file));
+    const SongDetails *details = manager.GetSongDetails("/song.pdf");
+    CHECK(details != nullptr);
+    if (!details)
+        return;
+    CHECK_EQ(details->key, "G");
+    CHECK_EQ(details->bpm, 80);
+    CHECK_EQ(manager.GetSetlist(0)->GetItems()[0].bpm, 0);
+    CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].key, "");
+}
+
+TEST(details_survive_deleting_the_setlist)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    SetlistManager manager;
+    AddSetlist(manager, "Gig", {"/song.pdf"});
+    CHECK(manager.SetItemDetails(0, 0, {"Eb", 104, "Capo 2\nSlow end"}));
+    manager.RemoveSetlist(0);
+    CHECK(manager.SaveToFile(file));
+
+    SetlistManager loaded;
+    CHECK(loaded.LoadFromFile(file));
+    AddSetlist(loaded, "Next", {"/song.pdf"});
+    const SetlistItem &item = loaded.GetSetlist(0)->GetItems()[0];
+    CHECK_EQ(item.key, "Eb");
+    CHECK_EQ(item.bpm, 104);
+    CHECK_EQ(item.notes, "Capo 2\nSlow end");
+}
+
+TEST(first_v5_save_keeps_the_old_file)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    WriteFile(file, kOldFile);
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(file));
+    CHECK(manager.SaveToFile(file));
+    CHECK(manager.SaveToFile(file));
+    CHECK_EQ(ReadFile(file).substr(0, 12), "SETLISTS_V5\n");
+    CHECK_EQ(ReadFile(file + ".v4"), kOldFile);
+    CHECK(!std::filesystem::exists(file + ".v4-2"));
+}
+
+TEST(existing_v4_backup_is_not_replaced)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    WriteFile(file, kOldFile);
+    WriteFile(file + ".v4", "earlier");
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(file));
+    CHECK(manager.SaveToFile(file));
+    CHECK_EQ(ReadFile(file + ".v4"), "earlier");
+    CHECK_EQ(ReadFile(file + ".v4-2"), kOldFile);
+}
+
+TEST(save_is_refused_when_the_old_version_cannot_be_backed_up)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    WriteFile(file, kOldFile);
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(file));
+    // A folder in the file's place can't be copied as a file.
+    std::filesystem::remove(file);
+    std::filesystem::create_directories(file);
+    WriteFile(dir.File("setlists.dat/keep"), "x");
+    CHECK(!manager.SaveToFile(file));
+    CHECK_EQ(ReadFile(dir.File("setlists.dat/keep")), "x");
+}
+
+TEST(old_location_needs_no_version_backup)
+{
+    TempDir dir;
+    WriteFile(dir.File("old.dat"), kOldFile);
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(dir.File("new.dat"), dir.File("old.dat")));
+    CHECK(manager.SaveToFile(dir.File("new.dat")));
+    CHECK_EQ(ReadFile(dir.File("old.dat")), kOldFile);
 }

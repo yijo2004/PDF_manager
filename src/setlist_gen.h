@@ -1,6 +1,7 @@
 #pragma once
 
 #include <istream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,16 @@ struct SetlistItem
     std::string notes;
     std::string key;
     int bpm = 0;
+};
+
+/** What the app remembers about a chart, whichever setlist it is in. */
+struct SongDetails
+{
+    std::string key;
+    int bpm = 0;
+    std::string notes;
+
+    bool IsEmpty() const { return key.empty() && bpm == 0 && notes.empty(); }
 };
 
 /**
@@ -128,9 +139,18 @@ public:
     /** Move a setlist into a folder (empty name = no folder). */
     bool MoveSetlistToFolder(size_t setlistIndex, const std::string &folder);
 
-    /** Insert an item into a setlist at a position (clamped to the end). */
+    /**
+     * Insert an item into a setlist at a position (clamped to the end). It
+     * starts with the details remembered for that file.
+     */
     bool InsertItem(size_t setlistIndex, size_t position,
                     const std::string &name, const std::string &fullPath);
+
+    /** Latest details entered for a file in any setlist, or nullptr. */
+    const SongDetails *GetSongDetails(const std::string &fullPath) const;
+    /** Change one item's details and remember them for the next use. */
+    bool SetItemDetails(size_t setlistIndex, size_t itemIndex,
+                        const SongDetails &details);
 
     /** The item that follows the active one, or nullptr. */
     const SetlistItem *GetNextItem() const;
@@ -198,7 +218,8 @@ public:
      * @brief Save all setlists, replacing the file atomically.
      *
      * If the file exists but could not be loaded, it is first copied to
-     * "<file>.unreadable". If that copy fails, nothing is saved.
+     * "<file>.unreadable". A file from an older version of the app is copied
+     * to "<file>.v<N>" the first time. If a copy fails, nothing is saved.
      */
     bool SaveToFile(const std::string &filepath);
     /** @return false if the file is missing or unreadable. */
@@ -223,15 +244,20 @@ private:
     bool LoadActiveItem(DocumentViewer &viewer, int itemIndex);
     /** Load the nearest song that opens, stepping by +1 or -1. */
     bool LoadNearestItem(DocumentViewer &viewer, int step);
-    bool ParseSaveFile(std::istream &in);
+    /** Returns the version of the file, or 0 if it can't be read. */
+    int ParseSaveFile(std::istream &in);
     const Setlist *GetActiveSetlist() const;
 
     std::vector<Setlist> m_setlists;
     std::vector<SetlistFolder> m_folders;
+    std::map<std::string, SongDetails> m_songDetails; // by full path
     int m_activeSetlistIndex = -1;
     int m_activeItemIndex = -1;
     int m_lastPlayedSetlist = -1;
     int m_lastPlayedItem = 0;
     std::vector<std::string> m_unopenedSongs;
     std::string m_unreadablePath;
+    /** Loaded from an older version and not backed up yet. */
+    std::string m_oldVersionPath;
+    int m_oldVersion = 0;
 };
