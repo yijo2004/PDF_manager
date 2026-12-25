@@ -218,6 +218,39 @@ static void OpenAnySong(AppContext &ctx, int index)
     }
 }
 
+/**
+ * Make sure the current song belongs to this setlist. If none of its songs can
+ * be opened, close the chart rather than leave another setlist's on screen.
+ */
+static void PlayOnly(AppContext &ctx, int index)
+{
+    if (ctx.setlists.GetActiveSetlistIndex() == index)
+        return;
+    OpenAnySong(ctx, index);
+    if (ctx.setlists.GetActiveSetlistIndex() != index)
+    {
+        ctx.setlists.Deactivate();
+        ctx.viewer.Close();
+    }
+}
+
+/** Go back from a previewed chart to the current song, if there is one. */
+static void EndPreview(AppContext &ctx)
+{
+    AppUiState &ui = ctx.ui;
+    if (!ui.previewing)
+        return;
+    ui.previewing = false;
+    if (PlaySetlist(ctx, ctx.setlists.GetActiveSetlistIndex(),
+                    ctx.setlists.GetActiveItemIndex()))
+    {
+        ctx.viewer.GoToPage(ui.previewReturnPage);
+        return;
+    }
+    ctx.setlists.Deactivate();
+    ctx.viewer.Close();
+}
+
 void OpenSetlist(AppContext &ctx, int index)
 {
     AppUiState &ui = ctx.ui;
@@ -231,10 +264,11 @@ void OpenSetlist(AppContext &ctx, int index)
     ui.openSetlistId = setlist->GetId();
     ui.focusedItemId = 0;
     ui.missingFilesStale = true;
-    if (setlist->GetItemCount() == 0)
+    const bool empty = setlist->GetItemCount() == 0;
+    EndPreview(ctx);
+    PlayOnly(ctx, index);
+    if (empty)
         OpenAddSongs(ctx);
-    else if (ctx.setlists.GetActiveSetlistIndex() != index)
-        OpenAnySong(ctx, index);
 }
 
 void ShowHome(AppContext &ctx)
@@ -367,32 +401,19 @@ void OpenAddSongs(AppContext &ctx)
 {
     ctx.ui.addSongsOpen = true;
     ctx.ui.panelVisible = true;
-    ctx.ui.previewing = false;
+    ctx.ui.focusedItemId = 0; // Delete shouldn't reach the setlist from there
+    EndPreview(ctx);
 }
 
 void CloseAddSongs(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
     ui.addSongsOpen = false;
-    const bool wasPreviewing = ui.previewing;
-    ui.previewing = false;
+    EndPreview(ctx);
 
     int index = -1;
-    const Setlist *setlist = OpenedSetlist(ctx, &index);
-    if (!setlist)
-        return;
-    if (!ctx.setlists.IsActive())
-    {
-        OpenAnySong(ctx, index);
-        return;
-    }
-    if (!wasPreviewing)
-        return;
-    if (PlaySetlist(ctx, ctx.setlists.GetActiveSetlistIndex(),
-                    ctx.setlists.GetActiveItemIndex()))
-        ctx.viewer.GoToPage(ui.previewReturnPage);
-    else
-        ctx.setlists.Deactivate();
+    if (OpenedSetlist(ctx, &index))
+        PlayOnly(ctx, index);
 }
 
 void PreviewSong(AppContext &ctx, size_t libraryIndex)
@@ -522,11 +543,10 @@ void EnterPerformMode(AppContext &ctx)
     if (ui.addSongsOpen)
         CloseAddSongs(ctx);
 
-    // With a setlist on screen but no current song, start from the setlist.
+    // Perform the setlist on screen, never one opened before it.
     int index = -1;
-    if (ui.panelView == PanelView::Setlist && !ctx.setlists.IsActive() &&
-        OpenedSetlist(ctx, &index))
-        OpenAnySong(ctx, index);
+    if (ui.panelView == PanelView::Setlist && OpenedSetlist(ctx, &index))
+        PlayOnly(ctx, index);
 
     if (!ctx.viewer.IsLoaded())
         return;

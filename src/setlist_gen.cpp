@@ -227,11 +227,17 @@ bool SetlistManager::SetItemDetails(size_t setlistIndex, size_t itemIndex,
         return false;
 
     SetlistItem &item = setlist->GetItemsMut()[itemIndex];
-    ApplyDetails(item, details);
-    if (details.IsEmpty())
+    // Remember only what changed: this copy may have older or missing details.
+    SongDetails &remembered = m_songDetails[item.fullPath];
+    if (details.key != item.key)
+        remembered.key = details.key;
+    if (details.bpm != item.bpm)
+        remembered.bpm = details.bpm;
+    if (details.notes != item.notes)
+        remembered.notes = details.notes;
+    if (remembered.IsEmpty())
         m_songDetails.erase(item.fullPath);
-    else
-        m_songDetails[item.fullPath] = details;
+    ApplyDetails(item, details);
     return true;
 }
 

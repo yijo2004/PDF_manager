@@ -333,6 +333,10 @@ void RenderAddSongs(AppContext &ctx, const Layout &l)
     ImGui::Begin("##AddSongs", nullptr, kPaneFlags);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+    // Delete and Backspace belong to the setlist only until a click in here.
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        ctx.ui.focusedItemId = 0;
     DrawSongList(ctx, SongListMode::Add, 0.0f);
     ImGui::End();
 }

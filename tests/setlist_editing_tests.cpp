@@ -195,3 +195,17 @@ TEST(clearing_a_detail_is_remembered)
     CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].key, "");
     CHECK_EQ(manager.GetSetlist(1)->GetItems()[0].bpm, 92);
 }
+
+TEST(editing_one_detail_keeps_newer_remembered_ones)
+{
+    SetlistManager manager;
+    AddSetlist(manager, "One", {"/song.pdf"});
+    AddSetlist(manager, "Two", {"/song.pdf"});
+    manager.SetItemDetails(1, 0, {"G", 0, "Capo 2"});
+    manager.SetItemDetails(0, 0, {"", 90, ""});
+    AddSetlist(manager, "Three", {"/song.pdf"});
+    const SetlistItem &item = manager.GetSetlist(2)->GetItems()[0];
+    CHECK_EQ(item.key, "G");
+    CHECK_EQ(item.bpm, 90);
+    CHECK_EQ(item.notes, "Capo 2");
+}
