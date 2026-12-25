@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <istream>
 #include <map>
 #include <string>
@@ -17,6 +18,8 @@ struct SetlistItem
     std::string notes;
     std::string key;
     int bpm = 0;
+    /** Tells copies of a song apart while the app runs. Not saved. */
+    uint64_t id = 0;
 };
 
 /** What the app remembers about a chart, whichever setlist it is in. */
@@ -48,6 +51,10 @@ public:
     const std::vector<SetlistItem> &GetItems() const { return m_items; }
     std::vector<SetlistItem> &GetItemsMut() { return m_items; }
     size_t GetItemCount() const { return m_items.size(); }
+    /** Identifies this setlist while the app runs. Not saved. */
+    uint64_t GetId() const { return m_id; }
+    /** Give a copied setlist and its songs identities of their own. */
+    void AssignNewIds();
 
     /**
      * @brief Set the notes for an item by index.
@@ -94,6 +101,7 @@ private:
     std::string m_name;
     std::string m_folder;
     std::vector<SetlistItem> m_items;
+    uint64_t m_id = 0;
 };
 
 /** A named, collapsible group of setlists (one level, no nesting). */
@@ -101,6 +109,14 @@ struct SetlistFolder
 {
     std::string name;
     bool expanded = true;
+};
+
+/** A copy of everything that is saved. See SetlistHistory. */
+struct SetlistSnapshot
+{
+    std::vector<Setlist> setlists;
+    std::vector<SetlistFolder> folders;
+    std::map<std::string, SongDetails> songDetails;
 };
 
 /**
@@ -151,6 +167,13 @@ public:
     /** Change one item's details and remember them for the next use. */
     bool SetItemDetails(size_t setlistIndex, size_t itemIndex,
                         const SongDetails &details);
+
+    SetlistSnapshot TakeSnapshot() const;
+    /**
+     * Go back to a snapshot. The active song stays active if it still exists.
+     * Folders keep their current open or closed state.
+     */
+    void RestoreSnapshot(const SetlistSnapshot &snapshot);
 
     /** The item that follows the active one, or nullptr. */
     const SetlistItem *GetNextItem() const;
@@ -247,6 +270,7 @@ private:
     /** Returns the version of the file, or 0 if it can't be read. */
     int ParseSaveFile(std::istream &in);
     const Setlist *GetActiveSetlist() const;
+    int FindSetlistById(uint64_t id) const;
 
     std::vector<Setlist> m_setlists;
     std::vector<SetlistFolder> m_folders;

@@ -30,6 +30,8 @@ add_library(pdf_core STATIC
     src/pdf_library.h
     src/setlist_gen.cpp
     src/setlist_gen.h
+    src/setlist_history.cpp
+    src/setlist_history.h
     src/document_viewer.h
 )
 target_include_directories(pdf_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -151,6 +153,12 @@ else()
     list(APPEND APP_SOURCES src/file_dialog.cpp)
 endif()
 
+set(UI_FONT_FILES
+    "${CMAKE_SOURCE_DIR}/src/assets/fonts/IBMPlexSansKR-Regular.ttf"
+    "${CMAKE_SOURCE_DIR}/src/assets/fonts/IBMPlexSansKR-SemiBold.ttf"
+    "${CMAKE_SOURCE_DIR}/src/assets/fonts/OFL.txt"
+)
+
 set(APP_HEADERS
     src/app_init.h
     src/ui_state.h
@@ -231,7 +239,8 @@ if(APPLE)
             "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Frameworks/libpdfium.dylib"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/font.ttf"
-            "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources/font.ttf"
+            ${UI_FONT_FILES}
+            "$<TARGET_BUNDLE_DIR:PdfApp>/Contents/Resources"
         # Copied here rather than with MACOSX_PACKAGE_LOCATION, which runs after
         # signing and so breaks the signature.
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -258,7 +267,8 @@ if(WIN32)
     add_custom_command(TARGET PdfApp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/font.ttf"
-            "$<TARGET_FILE_DIR:PdfApp>/font.ttf"
+            ${UI_FONT_FILES}
+            "$<TARGET_FILE_DIR:PdfApp>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/pdfium.dll"
             "$<TARGET_FILE_DIR:PdfApp>/pdfium.dll"

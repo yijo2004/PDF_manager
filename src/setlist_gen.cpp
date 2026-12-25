@@ -20,14 +20,27 @@
 #include <windows.h>
 #endif
 
-Setlist::Setlist(const std::string &name) : m_name(name) {}
+static uint64_t NewId()
+{
+    static uint64_t next = 0;
+    return ++next;
+}
+
+Setlist::Setlist(const std::string &name) : m_name(name), m_id(NewId()) {}
+
+void Setlist::AssignNewIds()
+{
+    m_id = NewId();
+    for (SetlistItem &item : m_items)
+        item.id = NewId();
+}
 
 bool Setlist::AddItem(const std::string &name, const std::string &fullPath)
 {
     if (fullPath.empty())
         return false;
 
-    m_items.push_back({name, fullPath, {}, {}, 0});
+    m_items.push_back({name, fullPath, {}, {}, 0, NewId()});
     return true;
 }
 
@@ -39,7 +52,7 @@ bool Setlist::InsertItem(size_t index, const std::string &name,
 
     index = (std::min)(index, m_items.size());
     m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(index),
-                   SetlistItem{name, fullPath, {}, {}, 0});
+                   SetlistItem{name, fullPath, {}, {}, 0, NewId()});
     return true;
 }
 
@@ -181,6 +194,7 @@ int SetlistManager::DuplicateSetlist(size_t index)
 
     Setlist copy = m_setlists[index];
     copy.SetName(copy.GetName() + " (copy)");
+    copy.AssignNewIds();
     const size_t newIndex = index + 1;
     m_setlists.insert(m_setlists.begin() + static_cast<std::ptrdiff_t>(newIndex),
                       std::move(copy));
@@ -248,6 +262,65 @@ const SetlistItem *SetlistManager::GetActiveItem() const
         m_activeItemIndex >= static_cast<int>(setlist->GetItemCount()))
         return nullptr;
     return &setlist->GetItems()[static_cast<size_t>(m_activeItemIndex)];
+}
+
+int SetlistManager::FindSetlistById(uint64_t id) const
+{
+    for (size_t i = 0; i < m_setlists.size(); i++)
+    {
+        if (m_setlists[i].GetId() == id)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+SetlistSnapshot SetlistManager::TakeSnapshot() const
+{
+    return {m_setlists, m_folders, m_songDetails};
+}
+
+void SetlistManager::RestoreSnapshot(const SetlistSnapshot &snapshot)
+{
+    const SetlistItem *activeItem = GetActiveItem();
+    const uint64_t activeItemId = activeItem ? activeItem->id : 0;
+    const Setlist *activeSetlist = GetActiveSetlist();
+    const uint64_t activeSetlistId = activeSetlist ? activeSetlist->GetId() : 0;
+    const Setlist *lastPlayed =
+        m_lastPlayedSetlist >= 0
+            ? GetSetlist(static_cast<size_t>(m_lastPlayedSetlist))
+            : nullptr;
+    const uint64_t lastPlayedId = lastPlayed ? lastPlayed->GetId() : 0;
+
+    std::vector<SetlistFolder> folders = snapshot.folders;
+    for (SetlistFolder &folder : folders)
+    {
+        for (const SetlistFolder &current : m_folders)
+        {
+            if (current.name == folder.name)
+                folder.expanded = current.expanded;
+        }
+    }
+    m_folders = std::move(folders);
+    m_setlists = snapshot.setlists;
+    m_songDetails = snapshot.songDetails;
+
+    m_lastPlayedSetlist = lastPlayedId ? FindSetlistById(lastPlayedId) : -1;
+    if (!activeSetlistId)
+        return;
+    const int activeIndex = FindSetlistById(activeSetlistId);
+    int itemIndex = -1;
+    if (activeIndex >= 0)
+    {
+        const auto &items =
+            m_setlists[static_cast<size_t>(activeIndex)].GetItems();
+        for (size_t i = 0; i < items.size(); i++)
+        {
+            if (items[i].id == activeItemId)
+                itemIndex = static_cast<int>(i);
+        }
+    }
+    m_activeSetlistIndex = itemIndex >= 0 ? activeIndex : -1;
+    m_activeItemIndex = itemIndex;
 }
 
 const SetlistItem *SetlistManager::GetNextItem() const

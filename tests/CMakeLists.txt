@@ -3,6 +3,7 @@ add_executable(setlist_tests
     setlist_persistence_tests.cpp
     setlist_editing_tests.cpp
     setlist_playback_tests.cpp
+    setlist_history_tests.cpp
     path_tests.cpp
 )
 target_link_libraries(setlist_tests PRIVATE pdf_core)
