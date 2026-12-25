@@ -564,7 +564,6 @@ bool CanGoPrevious(const AppContext &ctx)
 
 void GoNext(AppContext &ctx)
 {
-    ctx.ui.perfNotesOpen = false;
     if (FollowsSetlist(ctx))
     {
         ctx.setlists.Next(ctx.viewer);
@@ -576,7 +575,6 @@ void GoNext(AppContext &ctx)
 
 void GoPrevious(AppContext &ctx)
 {
-    ctx.ui.perfNotesOpen = false;
     if (FollowsSetlist(ctx))
     {
         const std::string before = ctx.viewer.GetFilepath();
@@ -619,7 +617,6 @@ void EnterPerformMode(AppContext &ctx)
         return;
 
     ui.performMode = true;
-    ui.perfNotesOpen = false;
     ui.perfLastActivity = ImGui::GetTime();
 }
 

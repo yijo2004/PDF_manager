@@ -13,6 +13,8 @@
 namespace
 {
 constexpr double kIdleSeconds = 2.6;
+/** Beside the song list, two pages may shrink this much before one is shown. */
+constexpr double kSmallestPair = 0.8;
 
 const ImGuiWindowFlags kPerformFlags =
     (kPaneFlags & ~ImGuiWindowFlags_NoScrollWithMouse) | ImGuiWindowFlags_NoNav;
@@ -36,6 +38,18 @@ void DrawPages(PdfViewer &viewer, ImVec2 pos, ImVec2 size, float gap)
                             : 0.77;
         widths[i] = (std::min)(size.x, size.y * static_cast<float>(aspect));
         total += widths[i];
+    }
+    if (total > size.x)
+    {
+        const float gaps = gap * static_cast<float>(count - 1);
+        const float shrink = (size.x - gaps) / (total - gaps);
+        for (float &width : widths)
+            width *= shrink;
+        total = size.x;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        const auto pageSize = viewer.GetPageSizes()[static_cast<size_t>(first + i)];
         if (pageSize.width > 0.0)
             scale = (std::max)(scale, widths[i] / pageSize.width);
     }
@@ -82,24 +96,33 @@ void DrawBar(AppContext &ctx, ImVec2 pos, ImVec2 size, bool pointerActive)
     const SetlistItem *next = ctx.setlists.GetNextItem();
     const float pad = Ui(24.0f);
     const float gap = Ui(28.0f);
+    const float buttonH = Ui(38.0f);
+    const float buttonY = pos.y + (size.y - buttonH) * 0.5f;
+    float x = pos.x + pad;
     float right = pos.x + size.x - pad;
+
+    // Always there, and where the Perform button was.
+    const float exitW = Ui(76.0f);
+    ImGui::SetCursorScreenPos(ImVec2(x, buttonY));
+    if (SecondaryButton("Exit", ImVec2(exitW, buttonH)) && !IsRepeatedClick())
+        Later([&ctx] { ExitPerformMode(ctx); });
+    TooltipIfHovered("Leave Perform (Esc)");
+    x += exitW + gap;
 
     if (pointerActive)
     {
-        const float exitW = Ui(76.0f);
-        const float exitH = Ui(38.0f);
-        ImGui::SetCursorScreenPos(
-            ImVec2(right - exitW, pos.y + (size.y - exitH) * 0.5f));
-        if (SecondaryButton("Exit", ImVec2(exitW, exitH)))
-            Later([&ctx] { ExitPerformMode(ctx); });
-        TooltipIfHovered("Leave Perform (Esc)");
-        right -= exitW + gap;
+        const char *label = ctx.ui.perfFullscreen ? "Use window" : "Full screen";
+        const float buttonW = ButtonWidth(label);
+        ImGui::SetCursorScreenPos(ImVec2(right - buttonW, buttonY));
+        if (SecondaryButton(label, ImVec2(buttonW, buttonH)))
+            Later([&ctx] { ctx.ui.perfFullscreen = !ctx.ui.perfFullscreen; });
+        TooltipIfHovered("Fill the screen or only the window (F)");
+        right -= buttonW + gap;
     }
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     PushText(TextStyle::Bar);
     const float y = pos.y + (size.y - ImGui::GetFontSize()) * 0.5f;
-    float x = pos.x + pad;
     const auto draw = [&](const std::string &text, float width,
                           const ImVec4 &color) {
         TextClipped(dl, ImVec2(x, y), width, ImGui::GetColorU32(color),
@@ -138,35 +161,150 @@ void DrawBar(AppContext &ctx, ImVec2 pos, ImVec2 size, bool pointerActive)
         }
     }
 
-    if (item && !item->notes.empty() && right - x >= Ui(60.0f))
+    if (item && !item->notes.empty() && !ctx.ui.perfShowNotes &&
+        right - x >= Ui(60.0f))
         draw(OneLine(item->notes), right - x, Theme::TextDim);
     PopText();
 }
 
-void DrawFullNotes(const std::string &notes, ImVec2 viewPos, float viewW,
-                   float bottom)
+constexpr ImGuiWindowFlags kListFlags = ImGuiWindowFlags_NoNav;
+
+void PanelLabel(const char *text)
 {
-    const float pad = Ui(24.0f);
-    const float width = (std::min)(Ui(760.0f), viewW);
-    PushText(TextStyle::Bar);
-    const float textH =
-        ImGui::CalcTextSize(notes.c_str(), nullptr, false, width - pad * 2.0f).y;
-    const float height =
-        (std::min)(textH + pad * 2.0f, (bottom - viewPos.y) * 0.6f);
-    ImGui::SetNextWindowPos(ImVec2(viewPos.x, bottom - height));
-    ImGui::SetNextWindowSize(ImVec2(width, height));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, Theme::NotesBg);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-    ImGui::Begin("##PerformNotes", nullptr,
-                 (kPerformFlags & ~ImGuiWindowFlags_NoScrollbar &
-                  ~ImGuiWindowFlags_NoBringToFrontOnFocus));
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(notes.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::End();
+    ImGui::SetCursorPos(ImVec2(PanelPadding(), Ui(12.0f)));
+    PushText(TextStyle::Secondary);
+    ImGui::TextDisabled("%s", text);
     PopText();
+}
+
+/** Height of the label above the notes and above the songs. */
+float LabelHeight() { return Ui(42.0f); }
+
+/** The notes of the current song, scrolling if they don't fit. */
+void DrawNotes(const SetlistItem &item, float height)
+{
+    const float width = ImGui::GetWindowWidth();
+    const float pad = PanelPadding();
+    PanelLabel("Notes");
+    ImGui::SetCursorPos(ImVec2(0.0f, LabelHeight()));
+    // Each song has its own region, so that each starts at the top.
+    ImGui::PushID(static_cast<int>(item.id));
+    ImGui::BeginChild("##notes", ImVec2(width, height - LabelHeight() - Ui(8.0f)),
+                      ImGuiChildFlags_None, kListFlags);
+    ImGui::SetCursorPos(ImVec2(pad, 0.0f));
+    ImGui::PushTextWrapPos(width - pad);
+    PushText(TextStyle::Bar);
+    if (item.notes.empty())
+        ImGui::TextDisabled("No notes for this song");
+    else
+        ImGui::TextUnformatted(item.notes.c_str());
+    PopText();
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+    ImGui::PopID();
+}
+
+/** One song: its place, name, key and tempo. Click to go to it. */
+void DrawSong(AppContext &ctx, const SetlistItem &item, int index, bool current)
+{
+    const float width = ImGui::GetWindowWidth();
+    const SongColumns columns = SetlistColumns(width, Ui(56.0f));
+    const bool missing = !current && SongFileMissing(ctx, item.fullPath);
+    const std::string name = DisplayName(item.name);
+    const ImVec4 dim = current ? Theme::OnCurrent : Theme::TextDim;
+    const ImVec4 color = current ? Theme::OnCurrent
+                                 : missing ? Theme::TextDim : Theme::Text;
+
+    ImGui::PushID(static_cast<int>(item.id));
+    const ListRowState row =
+        ListRow("##song", width, RowHeight(), current ? &Theme::Current : nullptr);
+    if (row.clicked && missing)
+        ShowNotice(ctx.ui, "File not found: " + item.fullPath);
+    else if (row.clicked && !current)
+        Later([&ctx, index] {
+            PlaySetlist(ctx, ctx.setlists.GetActiveSetlistIndex(), index);
+        });
+
+    RowText(row, PanelPadding(), columns.name - PanelPadding(),
+            std::to_string(index + 1).c_str(), dim);
+    PushText(current ? TextStyle::Strong : TextStyle::Body);
+    if (RowText(row, columns.name, columns.nameW, name.c_str(), color))
+        TooltipIfHovered(name.c_str());
+    PopText();
+    PushText(TextStyle::Strong);
+    RowText(row, columns.key, columns.keyW, item.key.c_str(), color);
+    PopText();
+    if (item.bpm > 0)
+        RowText(row, columns.tempo, columns.tempoW,
+                std::to_string(item.bpm).c_str(), dim, true);
+    EndRow(row);
+    ImGui::PopID();
+}
+
+void DrawSongs(AppContext &ctx, const Setlist &setlist, float top, float height)
+{
+    ImGui::SetCursorPos(ImVec2(0.0f, top));
+    ImGui::BeginChild("##songs", ImVec2(ImGui::GetWindowWidth(), height),
+                      ImGuiChildFlags_None,
+                      kListFlags | ImGuiWindowFlags_NoScrollWithMouse);
+    PanelLabel("Songs");
+    ImGui::SetCursorPos(ImVec2(0.0f, LabelHeight()));
+    ImGui::BeginChild("##rows",
+                      ImVec2(ImGui::GetWindowWidth(), height - LabelHeight()),
+                      ImGuiChildFlags_None, kListFlags);
+    // Bring the current song into view when it changes, but let the user scroll.
+    const int currentIndex = ctx.setlists.GetActiveItemIndex();
+    int *shown = ImGui::GetStateStorage()->GetIntRef(ImGui::GetID("##shown"), -1);
+    const bool scroll = ImGui::IsWindowAppearing() || *shown != currentIndex;
+    *shown = currentIndex;
+
+    const auto &items = setlist.GetItems();
+    for (int i = 0; i < static_cast<int>(items.size()); i++)
+    {
+        const bool current = i == currentIndex;
+        DrawSong(ctx, items[static_cast<size_t>(i)], i, current);
+        if (current && scroll)
+            ImGui::SetScrollFromPosY(ImGui::GetCursorScreenPos().y -
+                                         ImGui::GetWindowPos().y -
+                                         RowHeight() * 0.5f,
+                                     0.5f);
+    }
+    ImGui::Dummy(ImVec2(1.0f, 1.0f));
+    ImGui::EndChild();
+    ImGui::EndChild();
+}
+
+/**
+ * Notes above the songs of the setlist. The songs get the height they need, up
+ * to a limit. That depends only on the setlist, so nothing moves between songs.
+ */
+void DrawSidePanel(AppContext &ctx, const Setlist &setlist,
+                   const SetlistItem &item, ImVec2 pos, ImVec2 size)
+{
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::Panel);
+    ImGui::BeginChild("##panel", size, ImGuiChildFlags_None,
+                      kListFlags | ImGuiWindowFlags_NoScrollbar |
+                          ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleColor();
+    // The parts inside are clear, or they would cover the line between them.
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    float songsTop = 0.0f;
+    if (ctx.ui.perfShowNotes)
+    {
+        const float needed =
+            LabelHeight() +
+            RowHeight() * static_cast<float>(setlist.GetItemCount()) + Ui(12.0f);
+        songsTop = size.y - (std::min)(needed, size.y * 0.6f);
+        DrawNotes(item, songsTop);
+        const float y = pos.y + songsTop;
+        ImGui::GetWindowDrawList()->AddLine(
+            ImVec2(pos.x, y), ImVec2(pos.x + size.x, y),
+            ImGui::GetColorU32(Theme::Divider));
+    }
+    DrawSongs(ctx, setlist, songsTop, size.y - songsTop);
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
 }
 } // namespace
 
@@ -178,13 +316,28 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     const ImVec2 size = viewport->Size;
     const float barH = Ui(58.0f);
     const float gap = Ui(12.0f);
-    const ImVec2 pagesPos(pos.x, pos.y + Ui(10.0f));
-    const ImVec2 pagesSize(size.x, size.y - barH - Ui(10.0f));
+    // The same space around the pages as between them
+    const ImVec2 pagesPos(pos.x + gap, pos.y + gap);
+    ImVec2 pagesSize(size.x - gap * 2.0f, size.y - barH - gap * 2.0f);
+
+    // A chart opened outside a setlist has neither songs nor notes to show.
+    const SetlistItem *item = ctx.setlists.GetActiveItem();
+    const int setlistIndex = ctx.setlists.GetActiveSetlistIndex();
+    const Setlist *setlist =
+        item ? ctx.setlists.GetSetlist(static_cast<size_t>(setlistIndex)) : nullptr;
+    ImVec2 panelSize(0.0f, size.y - barH);
+    if (setlist)
+    {
+        panelSize.x = (std::min)(
+            std::clamp(size.x * 0.22f, Ui(290.0f), Ui(420.0f)), size.x * 0.45f);
+        pagesSize.x -= panelSize.x;
+    }
 
     // Two pages for the whole file or for none of it, so that turning a page
     // never changes which pages belong together.
-    const bool pair = ui.perfTwoPages &&
-                      PairFits(viewer.GetPageSizes(), pagesSize.x, pagesSize.y, gap);
+    const double pairHeight = pagesSize.y * (setlist ? kSmallestPair : 1.0);
+    const bool pair = ui.perfTwoPages && PairFits(viewer.GetPageSizes(),
+                                                  pagesSize.x, pairHeight, gap);
     viewer.SetPagesPerView(pair ? 2 : 1);
     viewer.Update();
 
@@ -193,13 +346,14 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
     if (!pointerActive)
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 
-    BeginPane("##Perform", pos, size, ImVec4(0, 0, 0, 1), kPerformFlags);
+    BeginPane("##Perform", pos, size, Theme::Canvas, kPerformFlags);
 
     DrawPages(viewer, pagesPos, pagesSize, gap);
     ImGui::SetCursorScreenPos(pos);
-    if (ImGui::InvisibleButton("##pages", ImVec2(size.x, size.y - barH)))
+    if (ImGui::InvisibleButton("##pages", ImVec2(size.x - panelSize.x, size.y - barH)))
     {
-        const bool forward = ImGui::GetMousePos().x >= pos.x + size.x * 0.5f;
+        const bool forward =
+            ImGui::GetMousePos().x >= pagesPos.x + pagesSize.x * 0.5f;
         Later([&ctx, forward] {
             if (forward && CanGoNext(ctx))
                 GoNext(ctx);
@@ -207,11 +361,23 @@ void RenderPerformanceMode(AppContext &ctx, const ImGuiViewport *viewport)
                 GoPrevious(ctx);
         });
     }
+    // The bar and the panel are one surface, with a line towards the pages.
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 corner(pos.x + size.x - panelSize.x, pos.y + size.y - barH);
+    const ImVec2 end(pos.x + size.x, pos.y + size.y);
+    const ImU32 line = ImGui::GetColorU32(Theme::Divider);
+    dl->AddRectFilled(ImVec2(pos.x, corner.y), end,
+                      ImGui::GetColorU32(Theme::Panel));
+    dl->AddRectFilled(ImVec2(pos.x, corner.y), ImVec2(end.x, corner.y + kDivider),
+                      line);
+    if (setlist)
+    {
+        dl->AddRectFilled(ImVec2(corner.x, pos.y),
+                          ImVec2(corner.x + kDivider, corner.y), line);
+        DrawSidePanel(ctx, *setlist, *item, ImVec2(corner.x + kDivider, pos.y),
+                      ImVec2(panelSize.x - kDivider, panelSize.y));
+    }
     DrawBar(ctx, ImVec2(pos.x, pos.y + size.y - barH), ImVec2(size.x, barH),
             pointerActive);
     ImGui::End();
-
-    const SetlistItem *item = ctx.setlists.GetActiveItem();
-    if (ui.perfNotesOpen && item && !item->notes.empty())
-        DrawFullNotes(item->notes, pos, size.x, pos.y + size.y - barH);
 }

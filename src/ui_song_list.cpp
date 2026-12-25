@@ -325,7 +325,7 @@ void RenderAddSongs(AppContext &ctx, const Layout &l)
     }
 
     BeginPane("##AddSongs", ImVec2(l.AddSongsX(), l.origin.y),
-              ImVec2(l.addSongsW, l.size.y), Theme::AddPanel);
+              ImVec2(l.addSongsW - kDivider, l.size.y), Theme::Raised);
     // Delete and Backspace belong to the setlist only until a click in here.
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left))

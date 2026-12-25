@@ -200,8 +200,7 @@ void RenderToolbar(AppContext &ctx, const Layout &l)
     if (l.barH <= 0.0f || w < 40.0f)
         return;
 
-    BeginPane("##Toolbar", ImVec2(l.StripX(), l.origin.y), ImVec2(w, l.barH),
-              Theme::Toolbar);
+    BeginPane("##Toolbar", ImVec2(l.StripX(), l.origin.y), ImVec2(w, l.barH - kDivider), Theme::Panel);
 
     const float size = Ui(34.0f);
     const float pad = Ui(16.0f);
@@ -400,7 +399,7 @@ void RenderPageStrip(AppContext &ctx, const Layout &l)
         return;
 
     BeginPane("##PageStrip", ImVec2(l.StripX(), l.CanvasY()),
-              ImVec2(l.stripW, l.CanvasH()), Theme::AddPanel,
+              ImVec2(l.stripW - kDivider, l.CanvasH()), Theme::Panel,
               kPaneFlags & ~ImGuiWindowFlags_NoScrollbar &
                   ~ImGuiWindowFlags_NoScrollWithMouse);
 

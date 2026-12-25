@@ -15,20 +15,30 @@ constexpr ImVec4 Rgb(unsigned int hex)
                   static_cast<float>(hex & 0xFF) / 255.0f, 1.0f);
 }
 
-inline constexpr ImVec4 Panel = Rgb(0x172127);
-inline constexpr ImVec4 NotesBg = Rgb(0x10181D);
-inline constexpr ImVec4 Canvas = Rgb(0x26333B);
-inline constexpr ImVec4 AddPanel = Rgb(0x202C34);
-/** Toolbar and song details */
-inline constexpr ImVec4 Toolbar = Rgb(0x1D2930);
-inline constexpr ImVec4 Hover = Rgb(0x2A3942);
-inline constexpr ImVec4 Text = Rgb(0xE6ECEE);
-inline constexpr ImVec4 TextDim = Rgb(0x93A5AE);
-inline constexpr ImVec4 Outline = Rgb(0x6A7F8A);
-inline constexpr ImVec4 FieldBorder = Rgb(0x4F616C);
-/** Only ever marks the current song. */
+// Neutral greys, from the back to the front. Each has one job, so parts of the
+// app that do the same thing always match.
+/** Behind the pages and the list of setlists */
+inline constexpr ImVec4 Canvas = Rgb(0x101010);
+/** Every panel and bar */
+inline constexpr ImVec4 Panel = Rgb(0x1B1B1B);
+/** What opens over or beside those: menus, dialogs, Add songs */
+inline constexpr ImVec4 Raised = Rgb(0x252525);
+inline constexpr ImVec4 Hover = Rgb(0x303030);
+/** Inside text fields and checkboxes */
+inline constexpr ImVec4 Field = Rgb(0x121212);
+
+/** Lines between panels and between rows */
+inline constexpr ImVec4 Divider = Rgb(0x343434);
+inline constexpr ImVec4 FieldBorder = Rgb(0x5C5C5C);
+/** Buttons */
+inline constexpr ImVec4 Outline = Rgb(0x757575);
+
+inline constexpr ImVec4 Text = Rgb(0xEDEDED);
+inline constexpr ImVec4 TextDim = Rgb(0xA6A6A6);
+
+/** The only accent. Only ever marks the current song. */
 inline constexpr ImVec4 Current = Rgb(0xE8BC3A);
-inline constexpr ImVec4 OnCurrent = Rgb(0x172127);
+inline constexpr ImVec4 OnCurrent = Rgb(0x1B1B1B);
 inline constexpr ImVec4 Danger = Rgb(0xF0908A);
 } // namespace Theme
 

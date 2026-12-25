@@ -47,6 +47,9 @@ inline constexpr ImGuiWindowFlags kPaneFlags =
     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse |
     ImGuiWindowFlags_NoBringToFrontOnFocus;
 
+/** Gap that a pane leaves at its inner edge, where the divider shows. */
+inline constexpr float kDivider = 1.0f;
+
 /** Start a fixed window without padding. End it with ImGui::End(). */
 void BeginPane(const char *id, ImVec2 pos, ImVec2 size, const ImVec4 &background,
                ImGuiWindowFlags flags = kPaneFlags);
@@ -74,6 +77,11 @@ void HandleSongRename(AppContext &ctx, EditEvent event, int setlistIndex,
  * cleared. If this returns true, call ImGui::EndPopup().
  */
 bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags = 0);
+/**
+ * True for the second click of a double click. Perform and Exit are in the same
+ * place, so a double click on one would otherwise also press the other.
+ */
+bool IsRepeatedClick();
 /** True while a menu or prompt is open. */
 bool PopupOpen();
 

@@ -179,7 +179,8 @@ int main(int, char **)
         }
 
         glfwSwapBuffers(window);
-        SetPerformFullscreen(window, uiState.performMode);
+        SetPerformFullscreen(window,
+                             uiState.performMode && uiState.perfFullscreen);
     }
 
     // ConfirmExit() has dealt with unsaved changes. This only moves setlists

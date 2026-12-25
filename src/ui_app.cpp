@@ -275,7 +275,9 @@ static void HandleGlobalShortcuts(AppContext &ctx)
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             ExitPerformMode(ctx);
         if (ImGui::IsKeyPressed(ImGuiKey_N, false))
-            ui.perfNotesOpen = !ui.perfNotesOpen;
+            ui.perfShowNotes = !ui.perfShowNotes;
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false))
+            ui.perfFullscreen = !ui.perfFullscreen;
         if (ImGui::IsKeyPressed(ImGuiKey_U, false))
             ui.perfShowNextUp = !ui.perfShowNextUp;
     }
@@ -297,10 +299,16 @@ static void RenderNotice(const AppUiState &ui, const ImGuiViewport *viewport)
                      viewport->Pos.y + Ui(24.0f));
     const ImVec2 max(min.x + ts.x + padX * 2.0f, min.y + ts.y + padY * 2.0f);
     ImDrawList *fg = ImGui::GetForegroundDrawList();
-    fg->AddRectFilled(min, max, ImGui::GetColorU32(Theme::NotesBg), 4.0f);
+    fg->AddRectFilled(min, max, ImGui::GetColorU32(Theme::Raised), 4.0f);
     fg->AddRect(min, max, ImGui::GetColorU32(Theme::Danger), 4.0f);
     fg->AddText(nullptr, 0.0f, ImVec2(min.x + padX, min.y + padY),
                 ImGui::GetColorU32(Theme::Text), ui.notice.c_str(), nullptr, maxW);
+}
+
+bool IsRepeatedClick()
+{
+    return ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+           ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] > 1;
 }
 
 bool BeginPrompt(const char *title, bool &open, ImGuiWindowFlags flags)
@@ -376,6 +384,12 @@ void RenderApp(AppContext &ctx)
     else
     {
         const Layout layout = ComputeLayout(ctx, viewport);
+        // Shows through the gaps that panes leave between each other.
+        ImGui::GetBackgroundDrawList()->AddRectFilled(
+            viewport->Pos,
+            ImVec2(viewport->Pos.x + viewport->Size.x,
+                   viewport->Pos.y + viewport->Size.y),
+            ImGui::GetColorU32(Theme::Divider));
         RenderPanel(ctx, layout);
         RenderAddSongs(ctx, layout);
         RenderToolbar(ctx, layout);
