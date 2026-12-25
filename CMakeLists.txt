@@ -32,6 +32,8 @@ add_library(pdf_core STATIC
     src/setlist_gen.h
     src/setlist_history.cpp
     src/setlist_history.h
+    src/song_search.cpp
+    src/song_search.h
     src/document_viewer.h
 )
 target_include_directories(pdf_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
