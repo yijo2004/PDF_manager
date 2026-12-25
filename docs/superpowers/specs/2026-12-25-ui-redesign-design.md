@@ -1,6 +1,6 @@
 # UI redesign
 
-Status: waiting for approval
+Status: approved 2026-12-25
 
 ## Why
 
