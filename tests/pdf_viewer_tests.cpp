@@ -60,6 +60,12 @@ void FPDF_ClosePage(FPDF_PAGE page)
     delete reinterpret_cast<FakePage *>(page);
     g_openPages--;
 }
+FPDF_BOOL FPDF_GetPageSizeByIndexF(FPDF_DOCUMENT, int, FS_SIZEF *size)
+{
+    size->width = 6.0f;
+    size->height = 8.0f;
+    return 1;
+}
 double FPDF_GetPageWidth(FPDF_PAGE) { return 6.0; }
 double FPDF_GetPageHeight(FPDF_PAGE) { return 8.0; }
 FPDF_BITMAP FPDFBitmap_CreateEx(int, int, int, void *buffer, int)
@@ -154,4 +160,105 @@ TEST(viewer_releases_everything)
     CHECK_EQ(g_openDocuments, 0);
     CHECK_EQ(g_openPages, 0);
     CHECK_EQ(g_liveTextures.size(), 0u);
+}
+
+// --- Two pages at a time ------------------------------------------------------
+
+TEST(pairs_turn_together)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "5");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.SetPagesPerView(2);
+    CHECK(!viewer.CanGoPrevious());
+    CHECK_EQ(viewer.GetVisiblePageCount(), 2);
+    viewer.NextPage();
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    viewer.NextPage();
+    CHECK_EQ(viewer.GetCurrentPage(), 4);
+    CHECK_EQ(viewer.GetVisiblePageCount(), 1);
+    CHECK(!viewer.CanGoNext());
+    viewer.NextPage();
+    CHECK_EQ(viewer.GetCurrentPage(), 4);
+    viewer.PreviousPage();
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    viewer.PreviousPage();
+    CHECK_EQ(viewer.GetCurrentPage(), 0);
+}
+
+TEST(going_back_into_a_song_shows_its_last_pages)
+{
+    TempDir dir;
+    WriteFile(dir.File("four.pdf"), "4");
+    WriteFile(dir.File("three.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("four.pdf")));
+    viewer.SetPagesPerView(2);
+    viewer.GoToPage(3);
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    // The view stays in pairs when the next song is opened.
+    CHECK(viewer.Load(dir.File("three.pdf")));
+    viewer.GoToPage(2);
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    CHECK_EQ(viewer.GetVisiblePageCount(), 1);
+}
+
+TEST(switching_to_pairs_keeps_the_page_visible)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "5");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.GoToPage(3);
+    viewer.SetPagesPerView(2);
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    viewer.SetPagesPerView(1);
+    CHECK_EQ(viewer.GetCurrentPage(), 2);
+    CHECK_EQ(viewer.GetVisiblePageCount(), 1);
+}
+
+TEST(broken_page_in_a_pair_does_not_block_the_other)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "4:1");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.SetPagesPerView(2);
+    viewer.Update();
+    CHECK(viewer.GetPageTexture(0).texture != 0);
+    CHECK_EQ(viewer.GetPageTexture(1).texture, 0u);
+}
+
+TEST(next_pages_are_ready_before_the_turn)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "9");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.SetPagesPerView(2);
+    for (int frame = 0; frame < 10; frame++)
+        viewer.Update();
+    viewer.NextPage();
+    CHECK(viewer.GetPageTexture(2).texture != 0);
+    CHECK(viewer.GetPageTexture(3).texture != 0);
+    // Only nearby pages are kept.
+    viewer.GoToPage(8);
+    for (int frame = 0; frame < 10; frame++)
+        viewer.Update();
+    CHECK_EQ(viewer.GetPageTexture(0).texture, 0u);
+    // Once everything is ready, nothing more is rendered.
+    const int loads = g_pageLoads;
+    viewer.Update();
+    CHECK_EQ(g_pageLoads, loads);
+}
+
+TEST(page_sizes_are_known_after_loading)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "3");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    CHECK_EQ(viewer.GetPageSizes().size(), 3u);
+    CHECK_EQ(viewer.GetPageSizes()[2].height, 8.0);
 }
