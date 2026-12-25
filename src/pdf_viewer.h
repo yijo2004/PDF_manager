@@ -1,13 +1,15 @@
 #pragma once
 
+#include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
-#include <cstdint>
 
 #include <GLFW/glfw3.h>
 #include <fpdfview.h>
 
 #include "document_viewer.h"
+#include "page_spread.h"
 
 // OpenGL constant not always defined in basic headers
 #ifndef GL_CLAMP_TO_EDGE
@@ -58,8 +60,20 @@ public:
     void PreviousPage() override;
     void GoToPage(int page) override;
     
-    bool CanGoNext() const override { return m_currentPage < m_pageCount - 1; }
+    bool CanGoNext() const override
+    {
+        return m_currentPage + m_pagesPerView < m_pageCount;
+    }
     bool CanGoPrevious() const override { return m_currentPage > 0; }
+
+    /**
+     * @brief Show and turn one or two pages at a time. In pairs the current
+     *        page is always the left one, and a last odd page stands alone.
+     */
+    void SetPagesPerView(int count);
+    /** Pages to draw, starting at the current one. */
+    int GetVisiblePageCount() const;
+    const std::vector<PageSize> &GetPageSizes() const { return m_pageSizes; }
 
     // --- Zoom Controls ---
     
@@ -71,17 +85,24 @@ public:
 
     // --- Rendering ---
     
+    struct PageTexture
+    {
+        GLuint texture = 0;
+        int width = 0;
+        int height = 0;
+    };
+
     /**
-     * @brief Update rendering if needed. Call once per frame.
+     * @brief Render the visible pages, then get a nearby one ready so that the
+     *        next turn doesn't wait. Call once per frame.
      */
     void Update();
-    
-    /**
-     * @brief Get the OpenGL texture ID for the rendered page.
-     */
-    GLuint GetTexture() const { return m_texture; }
-    int GetTextureWidth() const { return m_textureWidth; }
-    int GetTextureHeight() const { return m_textureHeight; }
+
+    /** A rendered page; texture == 0 if it isn't ready or can't be shown. */
+    const PageTexture &GetPageTexture(int page) const;
+    GLuint GetTexture() const { return GetPageTexture(m_currentPage).texture; }
+    int GetTextureWidth() const { return GetPageTexture(m_currentPage).width; }
+    int GetTextureHeight() const { return GetPageTexture(m_currentPage).height; }
 
     // --- Thumbnails ---
 
@@ -109,8 +130,8 @@ public:
     
 
 private:
-    bool RenderPageToTexture();
-    void CleanupTexture();
+    bool RenderPage(int page);
+    void CleanupPages();
     void CleanupThumbnails();
     static bool RenderPageToGLTexture(FPDF_PAGE page, double scale,
                                       int maxTextureSize, bool crispMagnify,
@@ -121,28 +142,22 @@ private:
 
     // PDFium handles
     FPDF_DOCUMENT m_document = nullptr;
-    FPDF_PAGE m_page = nullptr;
     
     // PDF data kept in memory (required by FPDF_LoadMemDocument)
     std::vector<unsigned char> m_pdfData;
     
-    // OpenGL texture
-    GLuint m_texture = 0;
-    int m_textureWidth = 0;
-    int m_textureHeight = 0;
-    
+    /** Rendered pages near the current one. Broken pages have no texture. */
+    std::map<int, PageTexture> m_pages;
+    std::vector<PageSize> m_pageSizes;
+
     // State
     int m_currentPage = 0;
     int m_pageCount = 0;
+    int m_pagesPerView = 1;
     float m_zoomLevel = 1.0f;
-    bool m_needsRender = false;
     std::string m_filename;
     std::string m_filepath;
     
-    // Native page dimensions (PDF points)
-    double m_pageNativeWidth = 0.0;
-    double m_pageNativeHeight = 0.0;
-
     // Zoom limits
     static constexpr float MIN_ZOOM = 0.1f;
     static constexpr float MAX_ZOOM = 5.0f;

@@ -4,77 +4,169 @@
 
 #include "imgui.h"
 
+struct ImFont;
+
 namespace Theme
 {
-inline const ImVec4 Accent(0.357f, 0.553f, 0.937f, 1.0f);     // #5B8DEF
-inline const ImVec4 AccentHover(0.447f, 0.620f, 0.965f, 1.0f);
-inline const ImVec4 AccentActive(0.290f, 0.470f, 0.850f, 1.0f);
-inline const ImVec4 Live(0.298f, 0.765f, 0.541f, 1.0f);       // #4CC38A
-inline const ImVec4 Danger(0.898f, 0.282f, 0.302f, 1.0f);     // #E5484D
-inline const ImVec4 Text(0.900f, 0.910f, 0.930f, 1.0f);
-inline const ImVec4 TextDim(0.560f, 0.580f, 0.630f, 1.0f);
-inline const ImVec4 Panel(0.110f, 0.114f, 0.129f, 1.0f);      // #1C1D21
-inline const ImVec4 Window(0.086f, 0.090f, 0.102f, 1.0f);     // #16171A
-inline const ImVec4 Canvas(0.059f, 0.063f, 0.071f, 1.0f);     // #0F1012
-inline const ImVec4 Border(0.165f, 0.173f, 0.192f, 1.0f);     // #2A2C31
+constexpr ImVec4 Rgb(unsigned int hex)
+{
+    return ImVec4(static_cast<float>((hex >> 16) & 0xFF) / 255.0f,
+                  static_cast<float>((hex >> 8) & 0xFF) / 255.0f,
+                  static_cast<float>(hex & 0xFF) / 255.0f, 1.0f);
+}
+
+inline constexpr ImVec4 Panel = Rgb(0x172127);
+inline constexpr ImVec4 NotesBg = Rgb(0x10181D);
+inline constexpr ImVec4 Canvas = Rgb(0x26333B);
+inline constexpr ImVec4 AddPanel = Rgb(0x202C34);
+/** Toolbar and song details */
+inline constexpr ImVec4 Toolbar = Rgb(0x1D2930);
+inline constexpr ImVec4 Hover = Rgb(0x2A3942);
+inline constexpr ImVec4 Text = Rgb(0xE6ECEE);
+inline constexpr ImVec4 TextDim = Rgb(0x93A5AE);
+inline constexpr ImVec4 Outline = Rgb(0x6A7F8A);
+inline constexpr ImVec4 FieldBorder = Rgb(0x4F616C);
+/** Only ever marks the current song. */
+inline constexpr ImVec4 Current = Rgb(0xE8BC3A);
+inline constexpr ImVec4 OnCurrent = Rgb(0x172127);
+inline constexpr ImVec4 Danger = Rgb(0xF0908A);
 } // namespace Theme
+
+enum class TextStyle
+{
+    Body,
+    Secondary,
+    PanelTitle,
+    SetlistName,
+    Strong,
+    RowTitle,
+    Bar, // Perform mode's bar
+    BarStrong
+};
 
 enum class Icon
 {
+    None,
     Prev,
     Next,
     Down,
+    Panel,
+    Details,
+    Thumbnails,
+    Folder,
+    List,
+    Note,
     Plus,
-    Close,
-    Play,
-    Stop,
-    Sidebar,
+    Minus,
     Search,
     Grip,
-    Perform,
-    Back,
-    Folder,
     More
 };
 
 void ApplyCustomTheme();
 
+/** Scale a size from the mockups (drawn for the 24 px font) to the font used. */
+float Ui(float size);
+
+void SetAppFonts(ImFont *regular, ImFont *semibold);
+void PushText(TextStyle style);
+void PopText();
+
 // Buttons
-bool PrimaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
-bool SecondaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
+bool PrimaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0),
+                   Icon icon = Icon::None);
+bool SecondaryButton(const char *label, const ImVec2 &size = ImVec2(0, 0),
+                     Icon icon = Icon::None);
+/** Width that fits the label, its icon and some space around them. */
+float ButtonWidth(const char *label, Icon icon = Icon::None);
 bool DangerButton(const char *label, const ImVec2 &size = ImVec2(0, 0));
 
 /** Square, frameless icon button drawn with vector shapes. */
 bool IconButton(const char *id, Icon icon, const char *tooltip = nullptr,
                 bool active = false, float size = 0.0f);
-/** Button with an icon followed by a label. */
-bool IconLabelButton(const char *id, Icon icon, const char *label,
-                     bool primary, float height = 0.0f);
-float IconLabelButtonWidth(const char *label);
-/** Button with a label and a small down-caret (opens a menu). */
-bool DropdownButton(const char *id, const char *label, float width,
-                    float height = 0.0f);
+/** Frameless button for quiet actions. */
+bool TextButton(const char *label, const ImVec4 &color = Theme::TextDim);
 
 void DrawIcon(ImDrawList *drawList, Icon icon, ImVec2 center, float size,
               ImU32 color);
 
 // Small widgets
-void StatusBadge(const char *label, const ImVec4 &color);
-float StatusBadgeWidth(const char *label);
-void SectionLabel(const char *text);
-bool SegmentedControl(const char *id, const char *const *labels, int count,
-                      int *selected, float width);
-bool SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
+void SearchField(const char *id, const char *hint, char *buf, size_t bufSize,
                  float width);
 void TooltipIfHovered(const char *text);
-void TextClipped(ImDrawList *drawList, ImVec2 pos, float maxWidth,
+/** Shorten to fit, ending in "…". Never splits a character. */
+std::string FitText(const std::string &text, float width);
+/** Draw text shortened to maxWidth. Returns true if it was shortened. */
+bool TextClipped(ImDrawList *drawList, ImVec2 pos, float maxWidth,
                  ImU32 color, const char *text);
 
-/** Title-sized text (larger than body, same font). */
-void PushTitleFont(float scale = 1.25f);
-void PopTitleFont();
+void DrawCenteredText(ImDrawList *drawList, ImVec2 center, const char *text,
+                      ImU32 color);
 
-bool InputTextStd(const char *label, std::string &value,
-                  ImGuiInputTextFlags flags = 0);
-bool InputTextMultilineStd(const char *label, std::string &value,
-                           const ImVec2 &size, ImGuiInputTextFlags flags = 0);
+enum class EditEvent
+{
+    None,
+    Changed,  // typing; the text holds what has been typed so far
+    Finished, // done, with changes
+    Cancelled // Esc; go back to the text from before
+};
+
+struct EditOptions
+{
+    float width = 0.0f;
+    ImVec4 color = Theme::Text;
+    /** Clicks start editing. If false, only `begin` does. */
+    bool enabled = true;
+    /** Start editing now. */
+    bool begin = false;
+};
+
+/** True while a text is being edited, and in the frame that ended it. */
+bool IsEditingText();
+/** Plain text that turns into a field when clicked. */
+EditEvent EditableText(const char *id, std::string &text,
+                       const EditOptions &options);
+
+enum class FieldKind
+{
+    Text,
+    Number, // digits only
+    Multiline
+};
+/**
+ * A field with a visible box, always ready for typing. Reports the same events
+ * as EditableText. maxBytes limits the length; 0 means no limit.
+ */
+EditEvent InputField(const char *id, std::string &text, const ImVec2 &size,
+                     FieldKind kind = FieldKind::Text, size_t maxBytes = 0,
+                     bool boxed = true);
+/**
+ * The box of a field that shares it with buttons. Draw it first, then the field
+ * with this id and boxed = false.
+ */
+void DrawFieldBox(const char *id, ImVec2 size);
+
+/** A full-width row in a list. Its button is the last item submitted. */
+struct ListRowState
+{
+    ImVec2 min;
+    float width = 0.0f;
+    float height = 0.0f;
+    bool clicked = false;
+    bool doubleClicked = false;
+    /** The pointer is over the row, including any fields on it. */
+    bool hovered = false;
+
+    float Bottom() const { return min.y + height; }
+};
+ListRowState ListRow(const char *id, float width, float height,
+                     const ImVec4 *fill = nullptr);
+/** Continue below the row, whatever was drawn on it. */
+void EndRow(const ListRowState &row);
+/** Menu for a right click on the row. If true, call ImGui::EndPopup(). */
+bool BeginRowMenu(const ListRowState &row, const char *id);
+/** Menu item for something that deletes. */
+bool DangerMenuItem(const char *label, const char *shortcut = nullptr);
+/** Vertically centered in the row, shortened to fit. True if shortened. */
+bool RowText(const ListRowState &row, float x, float width, const char *text,
+             const ImVec4 &color, bool alignRight = false);

@@ -23,7 +23,7 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Check the packaged files
         shell: bash
-        run: ls -l build/Release/PdfApp.exe build/Release/pdfium.dll build/Release/font.ttf
+        run: ls -l build/Release/PdfApp.exe build/Release/pdfium.dll build/Release/font.ttf build/Release/IBMPlexSansKR-Regular.ttf build/Release/IBMPlexSansKR-SemiBold.ttf build/Release/OFL.txt
 
   macos:
     name: macOS app and tests
@@ -36,7 +36,7 @@ jobs:
       - name: Check the app bundle
         run: |
           app="build-macos/PDF Manager.app"
-          ls -l "$app/Contents/Resources/font.ttf" "$app/Contents/Resources/app_icon.icns" "$app/Contents/Frameworks/libpdfium.dylib"
+          ls -l "$app/Contents/Resources/font.ttf" "$app/Contents/Resources/IBMPlexSansKR-Regular.ttf" "$app/Contents/Resources/IBMPlexSansKR-SemiBold.ttf" "$app/Contents/Resources/OFL.txt" "$app/Contents/Resources/app_icon.icns" "$app/Contents/Frameworks/libpdfium.dylib"
           codesign --verify --deep --verbose=2 "$app"
 
   linux:

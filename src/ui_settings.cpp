@@ -1,9 +1,8 @@
 #include "ui_state.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "imgui.h"
@@ -11,49 +10,15 @@
 #include "ui_app.h"
 #include "ui_theme.h"
 
-static const float MIN_SIDEBAR_RATIO = 0.16f;
-static const float MAX_SIDEBAR_RATIO = 0.40f;
-static const float MIN_INSPECTOR_RATIO = 0.14f;
-static const float MAX_INSPECTOR_RATIO = 0.36f;
 static const int FONT_SIZE_OPTIONS[] = {18, 20, 22, 24, 26, 30};
 
-static std::string UiSettingsPath()
-{
-#ifdef __APPLE__
-    if (const char *home = std::getenv("HOME"))
-    {
-        try
-        {
-            const std::filesystem::path dataDirectory =
-                std::filesystem::path(home) / "Library" /
-                "Application Support" / "PDF Manager";
-            std::filesystem::create_directories(dataDirectory);
-            return PathToUtf8(dataDirectory / "ui_settings.dat");
-        }
-        catch (const std::filesystem::filesystem_error &)
-        {
-        }
-    }
-#endif
-    return ExecutableSiblingPath("ui_settings.dat");
-}
+static std::string UiSettingsPath() { return UserDataPath("ui_settings.dat"); }
 
-static bool IsFontSizeOption(int sizePx)
-{
-    for (int option : FONT_SIZE_OPTIONS)
-    {
-        if (option == sizePx)
-            return true;
-    }
-    return false;
-}
-
-static int ParseFontSize(const std::string &value, int fallback)
+static int ParseInt(const std::string &value, int fallback)
 {
     try
     {
-        int parsed = std::stoi(value);
-        return IsFontSizeOption(parsed) ? parsed : fallback;
+        return std::stoi(value);
     }
     catch (...)
     {
@@ -61,117 +26,101 @@ static int ParseFontSize(const std::string &value, int fallback)
     }
 }
 
-static bool FontSettingChanged(const AppUiState &uiState)
+static int ParseFontSize(const std::string &value, int fallback)
 {
-    return uiState.fontMode != uiState.activeFontMode ||
-           uiState.fontSizePx != uiState.activeFontSizePx;
+    const int size = ParseInt(value, fallback);
+    const bool known = std::find(std::begin(FONT_SIZE_OPTIONS),
+                                 std::end(FONT_SIZE_OPTIONS),
+                                 size) != std::end(FONT_SIZE_OPTIONS);
+    return known ? size : fallback;
 }
 
-static void RenderFontRestartPopup(AppUiState &uiState)
+static bool RenderFontSizeCombo(AppUiState &uiState)
 {
-    if (uiState.fontRestartPromptOpen)
-    {
-        ImGui::OpenPopup("Restart Required");
-        uiState.fontRestartPromptOpen = false;
-    }
+    const std::string autoLabel =
+        "Auto (" + std::to_string(uiState.autoFontSizePx) + ")";
+    const bool isAuto = uiState.fontMode == AppFontMode::Auto;
+    const std::string preview =
+        isAuto ? autoLabel : std::to_string(uiState.fontSizePx);
+    bool changed = false;
 
-    if (ImGui::BeginPopupModal("Restart Required", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize))
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Font size");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(Ui(160.0f));
+    if (!ImGui::BeginCombo("##fontSize", preview.c_str()))
+        return false;
+    if (ImGui::Selectable(autoLabel.c_str(), isAuto))
     {
-        ImGui::TextUnformatted(
-            "Font size changes will apply after restarting the app.");
-        ImGui::Spacing();
-        if (PrimaryButton("Close App", ImVec2(120.0f, 0.0f)))
+        uiState.fontMode = AppFontMode::Auto;
+        changed = true;
+    }
+    for (int size : FONT_SIZE_OPTIONS)
+    {
+        if (ImGui::Selectable(std::to_string(size).c_str(),
+                              !isAuto && uiState.fontSizePx == size))
         {
-            uiState.exitRequested = true;
-            ImGui::CloseCurrentPopup();
+            uiState.fontMode = AppFontMode::Manual;
+            uiState.fontSizePx = size;
+            changed = true;
         }
-        ImGui::SameLine();
-        if (SecondaryButton("Later", ImVec2(100.0f, 0.0f)))
-            ImGui::CloseCurrentPopup();
-
-        ImGui::EndPopup();
     }
+    ImGui::EndCombo();
+    return changed;
 }
 
 void RenderSettingsPopup(AppUiState &uiState)
 {
     if (uiState.settingsOpen)
     {
-        ImGui::OpenPopup("Settings");
+        ImGui::OpenPopup("Preferences");
         uiState.settingsOpen = false;
     }
 
-    if (ImGui::BeginPopupModal("Settings", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize))
-    {
-        ImGui::Checkbox("Show library sidebar", &uiState.sidebarVisible);
-        ImGui::Checkbox("Show song details panel", &uiState.inspectorVisible);
-        ImGui::Checkbox("Show notes in performance mode",
-                        &uiState.perfShowNotes);
-        ImGui::Checkbox("Show next-up in performance mode",
-                        &uiState.perfShowNextUp);
-        ImGui::Checkbox("Auto-save setlists on exit",
-                        &uiState.autoSaveSetlists);
-        ImGui::Checkbox("Restore last library and setlist",
-                        &uiState.restoreLastSession);
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Ui(24), Ui(20)));
+    const bool open = ImGui::BeginPopupModal(
+        "Preferences", nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    ImGui::PopStyleVar();
+    if (!open)
+        return;
 
-        ImGui::Separator();
-        std::string autoFontLabel =
-            "Auto (" + std::to_string(uiState.autoFontSizePx) + " px)";
-        std::string fontPreview =
-            uiState.fontMode == AppFontMode::Auto
-                ? autoFontLabel
-                : std::to_string(uiState.fontSizePx) + " px";
-        if (ImGui::BeginCombo("Font size", fontPreview.c_str()))
-        {
-            bool autoSelected = uiState.fontMode == AppFontMode::Auto;
-            if (ImGui::Selectable(autoFontLabel.c_str(), autoSelected))
-                uiState.fontMode = AppFontMode::Auto;
-            if (autoSelected)
-                ImGui::SetItemDefaultFocus();
+    PushText(TextStyle::PanelTitle);
+    ImGui::TextUnformatted("Preferences");
+    PopText();
+    ImGui::Spacing();
 
-            for (int sizePx : FONT_SIZE_OPTIONS)
-            {
-                std::string label = std::to_string(sizePx) + " px";
-                bool selected = uiState.fontMode == AppFontMode::Manual &&
-                                uiState.fontSizePx == sizePx;
-                if (ImGui::Selectable(label.c_str(), selected))
-                {
-                    uiState.fontMode = AppFontMode::Manual;
-                    uiState.fontSizePx = sizePx;
-                }
-                if (selected)
-                    ImGui::SetItemDefaultFocus();
-            }
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border, Theme::Outline);
+    bool changed = RenderFontSizeCombo(uiState);
+    changed |= ImGui::Checkbox("Show two pages when they fit in Perform",
+                               &uiState.perfTwoPages);
+    changed |= ImGui::Checkbox("Show the next song in Perform",
+                               &uiState.perfShowNextUp);
+    changed |= ImGui::Checkbox("Reopen the last setlist",
+                               &uiState.restoreLastSession);
+    changed |= ImGui::Checkbox("Save setlists automatically",
+                               &uiState.autoSaveSetlists);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    if (changed)
+        SaveUiSettings(uiState);
 
-            ImGui::EndCombo();
-        }
-
-        ImGui::Separator();
-        if (PrimaryButton("Save Settings", ImVec2(150.0f, 0.0f)))
-        {
-            bool fontChanged = FontSettingChanged(uiState);
-            SaveUiSettings(uiState);
-            ImGui::CloseCurrentPopup();
-            if (fontChanged)
-                uiState.fontRestartPromptOpen = true;
-        }
-        ImGui::SameLine();
-        if (SecondaryButton("Close", ImVec2(100.0f, 0.0f)))
-            ImGui::CloseCurrentPopup();
-
-        ImGui::EndPopup();
-    }
-
-    RenderFontRestartPopup(uiState);
+    ImGui::Spacing();
+    ImGui::Spacing();
+    if (PrimaryButton("Done", ImVec2(Ui(110.0f), 0.0f)) ||
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 // =============================================================================
 // Settings persistence
 // =============================================================================
 
-bool LoadUiSettings(AppUiState &uiState)
+void LoadUiSettings(AppUiState &uiState)
 {
     const std::string settingsPath = UiSettingsPath();
     std::ifstream in(PathFromUtf8(settingsPath), std::ios::in);
@@ -190,11 +139,11 @@ bool LoadUiSettings(AppUiState &uiState)
     }
 #endif
     if (!in.is_open())
-        return false;
+        return;
 
     std::string line;
     if (!std::getline(in, line) || line != "PDF_MANAGER_UI_V1")
-        return false;
+        return;
 
     auto parseRatio = [](const std::string &value, float fallback,
                          float minValue, float maxValue) {
@@ -218,20 +167,18 @@ bool LoadUiSettings(AppUiState &uiState)
         std::string value = line.substr(eq + 1);
 
         if (key == "sidebarVisible")
-            uiState.sidebarVisible = value == "1";
-        else if (key == "notesVisible" || key == "inspectorVisible")
-            uiState.inspectorVisible = value == "1";
+            uiState.panelVisible = value == "1";
+        else if (key == "songDetails")
+            uiState.showDetails = value == "1";
         else if (key == "pageStrip")
             uiState.showPageStrip = value == "1";
-        else if (key == "perfShowNotes")
-            uiState.perfShowNotes = value == "1";
+        else if (key == "perfTwoPages")
+            uiState.perfTwoPages = value == "1";
         else if (key == "perfShowNextUp")
             uiState.perfShowNextUp = value == "1";
         else if (key == "fitMode")
             uiState.fitMode =
                 value == "width" ? FitMode::Width : FitMode::Page;
-        else if (key == "compactDensity")
-            continue;
         else if (key == "autoSaveSetlists")
             uiState.autoSaveSetlists = value == "1";
         else if (key == "restoreLastSession")
@@ -243,65 +190,45 @@ bool LoadUiSettings(AppUiState &uiState)
                                    : AppFontMode::Auto;
         else if (key == "fontSizePx")
             uiState.fontSizePx = ParseFontSize(value, uiState.fontSizePx);
-        else if (key == "sidebarWidthRatio")
-            uiState.sidebarWidthRatio =
-                parseRatio(value, uiState.sidebarWidthRatio,
-                           MIN_SIDEBAR_RATIO, MAX_SIDEBAR_RATIO);
-        else if (key == "notesWidthRatio" || key == "inspectorWidthRatio")
-            uiState.inspectorWidthRatio =
-                parseRatio(value, uiState.inspectorWidthRatio,
-                           MIN_INSPECTOR_RATIO, MAX_INSPECTOR_RATIO);
+        else if (key == "panelWidthRatio")
+            uiState.panelWidthRatio =
+                parseRatio(value, uiState.panelWidthRatio, 0.16f, 0.45f);
         else if (key == "lastLibraryPath")
             uiState.lastLibraryPath = LegacyTextToUtf8(value);
         else if (key == "lastSetlistIndex")
-        {
-            try
-            {
-                uiState.lastSetlistIndex = std::stoi(value);
-            }
-            catch (...)
-            {
-                uiState.lastSetlistIndex = -1;
-            }
-        }
+            uiState.lastSetlistIndex = ParseInt(value, -1);
+        else if (key == "lastItemIndex")
+            uiState.lastItemIndex = (std::max)(0, ParseInt(value, 0));
         else if (key == "lastSetlistName")
             uiState.lastSetlistName = LegacyTextToUtf8(value);
     }
-
-    return true;
 }
 
-bool SaveUiSettings(const AppUiState &uiState)
+void SaveUiSettings(const AppUiState &uiState)
 {
     std::ofstream out(PathFromUtf8(UiSettingsPath()),
                       std::ios::out | std::ios::trunc);
     if (!out.is_open())
-        return false;
+        return;
 
     out << "PDF_MANAGER_UI_V1\n";
-    out << "sidebarVisible=" << (uiState.sidebarVisible ? 1 : 0) << "\n";
-    out << "inspectorVisible=" << (uiState.inspectorVisible ? 1 : 0) << "\n";
-    out << "pageStrip=" << (uiState.showPageStrip ? 1 : 0) << "\n";
-    out << "perfShowNotes=" << (uiState.perfShowNotes ? 1 : 0) << "\n";
-    out << "perfShowNextUp=" << (uiState.perfShowNextUp ? 1 : 0) << "\n";
+    out << "sidebarVisible=" << uiState.panelVisible << "\n";
+    out << "songDetails=" << uiState.showDetails << "\n";
+    out << "pageStrip=" << uiState.showPageStrip << "\n";
+    out << "perfTwoPages=" << uiState.perfTwoPages << "\n";
+    out << "perfShowNextUp=" << uiState.perfShowNextUp << "\n";
     out << "fitMode=" << (uiState.fitMode == FitMode::Width ? "width" : "page")
         << "\n";
-    out << "autoSaveSetlists=" << (uiState.autoSaveSetlists ? 1 : 0)
-        << "\n";
-    out << "restoreLastSession=" << (uiState.restoreLastSession ? 1 : 0)
-        << "\n";
+    out << "autoSaveSetlists=" << uiState.autoSaveSetlists << "\n";
+    out << "restoreLastSession=" << uiState.restoreLastSession << "\n";
     out << "fontMode="
         << (uiState.fontMode == AppFontMode::Manual ? "manual" : "auto")
         << "\n";
     out << "fontSizePx=" << uiState.fontSizePx << "\n";
-    out << "sidebarWidthRatio=" << uiState.sidebarWidthRatio << "\n";
-    out << "inspectorWidthRatio=" << uiState.inspectorWidthRatio << "\n";
+    out << "panelWidthRatio=" << uiState.panelWidthRatio << "\n";
     out << "lastLibraryPath=" << uiState.lastLibraryPath << "\n";
     out << "lastSetlistIndex=" << uiState.lastSetlistIndex << "\n";
+    out << "lastItemIndex=" << uiState.lastItemIndex << "\n";
     out << "lastSetlistName=" << uiState.lastSetlistName << "\n";
-    out.flush();
-    const bool writeSucceeded = out.good();
-    out.close();
-    return writeSucceeded && !out.fail();
 }
 

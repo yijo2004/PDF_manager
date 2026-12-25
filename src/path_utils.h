@@ -20,3 +20,12 @@ bool IsValidUtf8(const std::string &text);
 
 /** Path of a file next to the executable (Windows only; else unchanged). */
 std::string ExecutableSiblingPath(const std::string &filename);
+
+/**
+ * Where to keep a file the app writes: Application Support on macOS, next to
+ * the program elsewhere.
+ */
+std::string UserDataPath(const std::string &filename);
+
+/** True for names that end in .pdf, in any letter case. */
+bool HasPdfExtension(const std::string &filename);

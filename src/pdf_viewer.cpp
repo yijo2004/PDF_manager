@@ -64,16 +64,15 @@ bool PdfViewer::Load(const std::string &filepath)
     // Render the first page before closing the current document, so a file that
     // can't be displayed leaves the viewer as it was.
     FPDF_PAGE page = FPDF_LoadPage(document, 0);
-    GLuint texture = 0;
-    int textureWidth = 0;
-    int textureHeight = 0;
-    if (!page ||
-        !RenderPageToGLTexture(page, BASE_RENDER_SCALE, 4096, true, texture,
-                               textureWidth, textureHeight))
+    PageTexture first;
+    const bool rendered =
+        page && RenderPageToGLTexture(page, BASE_RENDER_SCALE, 4096, true,
+                                      first.texture, first.width, first.height);
+    if (page)
+        FPDF_ClosePage(page);
+    if (!rendered)
     {
         printf("[PdfViewer] Failed to render the first page\n");
-        if (page)
-            FPDF_ClosePage(page);
         FPDF_CloseDocument(document);
         return false;
     }
@@ -81,12 +80,14 @@ bool PdfViewer::Load(const std::string &filepath)
     Close();
     m_pdfData = std::move(pdfData);
     m_document = document;
-    m_page = page;
-    m_texture = texture;
-    m_textureWidth = textureWidth;
-    m_textureHeight = textureHeight;
-    m_pageNativeWidth = FPDF_GetPageWidth(page);
-    m_pageNativeHeight = FPDF_GetPageHeight(page);
+    m_pages[0] = first;
+    for (int i = 0; i < pageCount; i++)
+    {
+        FS_SIZEF size{};
+        if (!FPDF_GetPageSizeByIndexF(document, i, &size))
+            size = {};
+        m_pageSizes.push_back({size.width, size.height});
+    }
     m_pageCount = pageCount;
     m_currentPage = 0;
     m_zoomLevel = 1.0f;
@@ -103,67 +104,61 @@ bool PdfViewer::Load(const std::string &filepath)
 
 void PdfViewer::Close()
 {
-    if (m_page)
-    {
-        FPDF_ClosePage(m_page);
-        m_page = nullptr;
-    }
     if (m_document)
     {
         FPDF_CloseDocument(m_document);
         m_document = nullptr;
     }
 
-    CleanupTexture();
+    CleanupPages();
     CleanupThumbnails();
 
     m_pdfData.clear();
     m_currentPage = 0;
     m_pageCount = 0;
     m_zoomLevel = 1.0f;
-    m_needsRender = false;
     m_filename.clear();
     m_filepath.clear();
-    m_pageNativeWidth = 0.0;
-    m_pageNativeHeight = 0.0;
+    m_pageSizes.clear();
 }
 
-void PdfViewer::CleanupTexture()
+void PdfViewer::CleanupPages()
 {
-    if (m_texture)
+    for (const auto &[page, rendered] : m_pages)
     {
-        glDeleteTextures(1, &m_texture);
-        m_texture = 0;
+        if (rendered.texture)
+            glDeleteTextures(1, &rendered.texture);
     }
-    m_textureWidth = 0;
-    m_textureHeight = 0;
+    m_pages.clear();
 }
 
 void PdfViewer::NextPage()
 {
     if (CanGoNext())
-    {
-        m_currentPage++;
-        m_needsRender = true;
-    }
+        m_currentPage += m_pagesPerView;
 }
 
 void PdfViewer::PreviousPage()
 {
     if (CanGoPrevious())
-    {
-        m_currentPage--;
-        m_needsRender = true;
-    }
+        m_currentPage = (std::max)(0, m_currentPage - m_pagesPerView);
 }
 
 void PdfViewer::GoToPage(int page)
 {
-    if (page >= 0 && page < m_pageCount && page != m_currentPage)
-    {
-        m_currentPage = page;
-        m_needsRender = true;
-    }
+    if (page >= 0 && page < m_pageCount)
+        m_currentPage = page - page % m_pagesPerView;
+}
+
+void PdfViewer::SetPagesPerView(int count)
+{
+    m_pagesPerView = std::clamp(count, 1, 2);
+    m_currentPage -= m_currentPage % m_pagesPerView;
+}
+
+int PdfViewer::GetVisiblePageCount() const
+{
+    return (std::min)(m_pagesPerView, m_pageCount - m_currentPage);
 }
 
 void PdfViewer::SetZoom(float zoom)
@@ -180,50 +175,68 @@ void PdfViewer::ZoomOut(float factor) { SetZoom(m_zoomLevel / factor); }
 
 void PdfViewer::Update()
 {
-    if (m_needsRender && m_document)
+    if (!m_document)
+        return;
+
+    const int current = m_currentPage;
+    const int n = m_pagesPerView;
+    for (auto it = m_pages.begin(); it != m_pages.end();)
     {
-        RenderPageToTexture();
-        m_needsRender = false;
+        if (it->first >= current - n && it->first < current + 2 * n)
+        {
+            ++it;
+            continue;
+        }
+        if (it->second.texture)
+            glDeleteTextures(1, &it->second.texture);
+        it = m_pages.erase(it);
+    }
+
+    bool renderedVisible = false;
+    for (int page = current; page < current + GetVisiblePageCount(); page++)
+        renderedVisible = RenderPage(page) || renderedVisible;
+    if (renderedVisible)
+        return;
+
+    // One more per frame: the next pages first, then the previous ones.
+    for (int page = current + n; page < current + 2 * n; page++)
+    {
+        if (RenderPage(page))
+            return;
+    }
+    for (int page = current - 1; page >= current - n; page--)
+    {
+        if (RenderPage(page))
+            return;
     }
 }
 
-bool PdfViewer::RenderPageToTexture()
+const PdfViewer::PageTexture &PdfViewer::GetPageTexture(int page) const
 {
-    if (!m_document || m_currentPage < 0 || m_currentPage >= m_pageCount)
+    static const PageTexture none;
+    const auto found = m_pages.find(page);
+    return found == m_pages.end() ? none : found->second;
+}
+
+/** Render a page that isn't in m_pages yet. Returns false if nothing to do. */
+bool PdfViewer::RenderPage(int page)
+{
+    if (page < 0 || page >= m_pageCount || m_pages.count(page))
         return false;
 
-    // Close previous page if open
-    if (m_page)
+    PageTexture &rendered = m_pages[page];
+    FPDF_PAGE handle = FPDF_LoadPage(m_document, page);
+    if (!handle)
     {
-        FPDF_ClosePage(m_page);
-        m_page = nullptr;
+        printf("[PdfViewer] Failed to load page %d\n", page);
+        return true;
     }
-
-    // Load the current page
-    m_page = FPDF_LoadPage(m_document, m_currentPage);
-    if (!m_page)
-    {
-        printf("[PdfViewer] Failed to load page %d\n", m_currentPage);
-        CleanupTexture();
-        return false;
-    }
-
-    // Get page dimensions and store native size
-    double pageWidth = FPDF_GetPageWidth(m_page);
-    double pageHeight = FPDF_GetPageHeight(m_page);
-    if (!std::isfinite(pageWidth) || !std::isfinite(pageHeight) ||
-        pageWidth <= 0.0 || pageHeight <= 0.0)
-    {
-        printf("[PdfViewer] Invalid page dimensions\n");
-        CleanupTexture();
-        return false;
-    }
-    m_pageNativeWidth = pageWidth;
-    m_pageNativeHeight = pageHeight;
-
-    // Render at fixed high-quality scale (independent of display zoom)
-    return RenderPageToGLTexture(m_page, BASE_RENDER_SCALE, 4096, true,
-                                 m_texture, m_textureWidth, m_textureHeight);
+    if (!RenderPageToGLTexture(handle, BASE_RENDER_SCALE, 4096, true,
+                               rendered.texture, rendered.width,
+                               rendered.height))
+        printf("[PdfViewer] Failed to render page %d\n", page);
+    FPDF_ClosePage(handle);
+    return true;
 }
 
 bool PdfViewer::RenderPageToGLTexture(FPDF_PAGE page, double scale,

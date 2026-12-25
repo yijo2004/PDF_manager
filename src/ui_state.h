@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstdint>
+#include <set>
 #include <string>
 
 class PdfLibrary;
 class PdfViewer;
+class SetlistHistory;
 class SetlistManager;
 
 enum class AppFontMode
@@ -18,61 +21,76 @@ enum class FitMode
     Width
 };
 
-enum class SidebarTab
+/** What the left panel shows. */
+enum class PanelView
 {
-    Songs = 0,
-    Setlists = 1
+    Home,    // folders, with the setlists in the main area
+    Setlist, // the setlist in openSetlistId
+    AllSongs
 };
 
 struct AppUiState
 {
-    // Panels
-    bool sidebarVisible = true;
-    bool inspectorVisible = true;
-    SidebarTab sidebarTab = SidebarTab::Songs;
+    // Layout
+    bool panelVisible = true;
+    PanelView panelView = PanelView::Home;
+    bool addSongsOpen = false;
+    bool showDetails = true;
+    /** Folder chosen on the setlists screen; empty for all setlists. */
+    std::string homeFolder;
     bool showPageStrip = false;
     bool settingsOpen = false;
     FitMode fitMode = FitMode::Page;
-    float sidebarWidthRatio = 0.24f;
-    float inspectorWidthRatio = 0.22f;
+    float panelWidthRatio = 0.258f;
 
     // Preferences
     bool autoSaveSetlists = true;
     bool restoreLastSession = true;
     AppFontMode fontMode = AppFontMode::Auto;
-    int fontSizePx = 22;
-    AppFontMode activeFontMode = AppFontMode::Auto;
-    int activeFontSizePx = 22;
-    int autoFontSizePx = 22;
-    bool perfShowNotes = true;
+    int fontSizePx = 24;
+    int autoFontSizePx = 24;
     bool perfShowNextUp = true;
+    bool perfTwoPages = true;
 
-    // Selection (indices into the library / setlist manager)
-    int selectedSetlistIndex = -1;
-    int selectedItemIndex = -1;
-    bool setlistEditorOpen = false;
-    bool newSetlistRequested = false;
-    bool newFolderRequested = false;
-    int lastActiveSetlist = -1;
-    int lastActiveItem = -1;
+    // Setlists and songs are referred to by id, which survives undo.
+    uint64_t openSetlistId = 0;
+    /** Last song clicked; the Delete key removes it. */
+    uint64_t focusedItemId = 0;
+    /** Start renaming this setlist, song or folder in place. */
+    uint64_t renameId = 0;
+    std::string renameFolder;
+
+    // Adding songs: a chart is open for a look, not as the current song.
+    bool previewing = false;
+    int previewReturnPage = 0;
+
+    // Charts in the open setlist that no longer exist on disk
+    std::set<std::string> missingFiles;
+    bool missingFilesStale = true;
 
     // Performance mode
     bool performMode = false;
+    bool perfNotesOpen = false;
     double perfLastActivity = 0.0;
+
+    // Editing
+    /** Label of typing that is not an undo step yet; empty if none. */
+    std::string pendingEdit;
+    std::string undoMessage;
+    double undoMessageUntil = 0.0;
+    /** The current song that was removed, so that undo can bring it back. */
+    uint64_t removedCurrentId = 0;
 
     // Persistence status
     bool setlistsDirty = false;
     double setlistsDirtyAt = 0.0;
-    bool saveStatusVisible = false;
-    bool saveStatusOk = false;
-    float saveStatusTimer = 0.0f;
+    bool saveFailed = false;
 
     // Short message shown over the page, e.g. when a song can't be opened
     std::string notice;
     double noticeUntil = 0.0;
     bool loadFailedPromptOpen = false;
 
-    bool fontRestartPromptOpen = false;
     bool exitRequested = false;
     bool unsavedPromptOpen = false;
     bool discardOnExit = false;
@@ -81,6 +99,7 @@ struct AppUiState
     std::string lastLibraryPath;
     int lastSetlistIndex = -1;
     std::string lastSetlistName;
+    int lastItemIndex = 0;
 };
 
 /** Everything a UI function needs, bundled to keep signatures short. */
@@ -89,8 +108,9 @@ struct AppContext
     PdfLibrary &library;
     PdfViewer &viewer;
     SetlistManager &setlists;
+    SetlistHistory &history;
     AppUiState &ui;
 };
 
-bool LoadUiSettings(AppUiState &uiState);
-bool SaveUiSettings(const AppUiState &uiState);
+void LoadUiSettings(AppUiState &uiState);
+void SaveUiSettings(const AppUiState &uiState);
