@@ -65,6 +65,9 @@ public:
      */
     size_t GetFileCount() const { return m_files.size(); }
 
+    /** True if the last scan had to leave something out. */
+    bool HasUnreadableFiles() const { return m_hasUnreadableFiles; }
+
     /** Changes whenever the list of files may have changed. */
     unsigned int GetRevision() const { return m_revision; }
 
@@ -74,5 +77,6 @@ private:
     std::string m_folderPath;
     std::string m_folderName;
     std::vector<PdfEntry> m_files;
+    bool m_hasUnreadableFiles = false;
     unsigned int m_revision = 0;
 };

@@ -235,6 +235,12 @@ public:
      * to "<file>.v<N>" the first time. If a copy fails, nothing is saved.
      */
     bool SaveToFile(const std::string &filepath);
+    /**
+     * Save only if there is no file yet, as after loading from an older
+     * location. Another window may have changed an existing one since.
+     * @return false if saving was needed and failed.
+     */
+    bool SaveIfMissing(const std::string &filepath);
     /** @return false if the file is missing or unreadable. */
     bool LoadFromFile(const std::string &filepath);
     /**

@@ -42,7 +42,8 @@ public:
     bool Load(const std::string& filepath) override;
     
     /**
-     * @brief Close the current document and free resources.
+     * @brief Close the current document. Its textures may still be part of the
+     *        frame being drawn, so they are freed by the next Update().
      */
     void Close();
     
@@ -98,6 +99,9 @@ public:
      */
     void Update();
 
+    /** Free the textures of closed documents now, before OpenGL goes away. */
+    void FreeRetiredTextures();
+
     /** A rendered page; texture == 0 if it isn't ready or can't be shown. */
     const PageTexture &GetPageTexture(int page) const;
     GLuint GetTexture() const { return GetPageTexture(m_currentPage).texture; }
@@ -139,6 +143,8 @@ private:
                                       int &outHeight);
 
     std::vector<Thumbnail> m_thumbnails;
+    /** Textures of closed documents, to be freed once nothing draws them. */
+    std::vector<GLuint> m_retiredTextures;
 
     // PDFium handles
     FPDF_DOCUMENT m_document = nullptr;

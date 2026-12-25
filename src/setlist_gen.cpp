@@ -773,6 +773,14 @@ bool SetlistManager::SaveToFile(const std::string &filepath)
     return true;
 }
 
+bool SetlistManager::SaveIfMissing(const std::string &filepath)
+{
+    std::error_code error;
+    if (std::filesystem::exists(PathFromUtf8(filepath), error))
+        return true;
+    return !error && SaveToFile(filepath);
+}
+
 bool SetlistManager::LoadFromFile(const std::string &filepath)
 {
     const std::filesystem::path path = PathFromUtf8(filepath);

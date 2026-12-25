@@ -36,7 +36,9 @@
 static void CaptureSessionState(AppContext &ctx)
 {
     AppUiState &ui = ctx.ui;
-    ui.lastLibraryPath = ctx.library.IsLoaded() ? ctx.library.GetFolderPath() : "";
+    // Keep the last folder if it isn't there now, e.g. on an unplugged drive.
+    if (ctx.library.IsLoaded())
+        ui.lastLibraryPath = ctx.library.GetFolderPath();
 
     int index = ctx.setlists.GetActiveSetlistIndex();
     ui.lastItemIndex = (std::max)(0, ctx.setlists.GetActiveItemIndex());
@@ -70,8 +72,11 @@ int main(int, char **)
     if (uiState.restoreLastSession && !uiState.lastLibraryPath.empty())
     {
         if (library.LoadFolder(uiState.lastLibraryPath))
+        {
             printf("[App] Restored library %s\n",
                    uiState.lastLibraryPath.c_str());
+            NoticeUnreadableFiles(ctx);
+        }
     }
 
     // Auto-load saved setlists
@@ -144,21 +149,21 @@ int main(int, char **)
         SetPerformFullscreen(window, uiState.performMode);
     }
 
-    // ConfirmExit() has dealt with unsaved changes. This also moves setlists
-    // loaded from an older location, but never touches a file we couldn't read
-    // or saves changes the user chose to discard.
+    // ConfirmExit() has dealt with unsaved changes. This only moves setlists
+    // loaded from an older location. It never saves over an existing file, which
+    // another window may have changed, or saves changes the user discarded.
     if (uiState.autoSaveSetlists && !uiState.setlistsDirty &&
         !setlistManager.HasUnreadableSaveFile())
     {
-        std::string savePath = SetlistManager::GetDefaultSavePath();
-        if (setlistManager.SaveToFile(savePath))
-            printf("[App] Saved setlists to %s\n", savePath.c_str());
+        if (!setlistManager.SaveIfMissing(SetlistManager::GetDefaultSavePath()))
+            printf("[App] Failed to save setlists\n");
     }
     CaptureSessionState(ctx);
     SaveUiSettings(uiState);
 
     // Cleanup
     viewer.Close();
+    viewer.FreeRetiredTextures();
     Shutdown(window);
 
     return 0;

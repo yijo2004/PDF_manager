@@ -12,7 +12,11 @@
 
 PdfViewer::PdfViewer() {}
 
-PdfViewer::~PdfViewer() { Close(); }
+PdfViewer::~PdfViewer()
+{
+    Close();
+    FreeRetiredTextures();
+}
 
 bool PdfViewer::Load(const std::string &filepath)
 {
@@ -122,12 +126,19 @@ void PdfViewer::Close()
     m_pageSizes.clear();
 }
 
+void PdfViewer::FreeRetiredTextures()
+{
+    for (const GLuint texture : m_retiredTextures)
+        glDeleteTextures(1, &texture);
+    m_retiredTextures.clear();
+}
+
 void PdfViewer::CleanupPages()
 {
     for (const auto &[page, rendered] : m_pages)
     {
         if (rendered.texture)
-            glDeleteTextures(1, &rendered.texture);
+            m_retiredTextures.push_back(rendered.texture);
     }
     m_pages.clear();
 }
@@ -175,6 +186,7 @@ void PdfViewer::ZoomOut(float factor) { SetZoom(m_zoomLevel / factor); }
 
 void PdfViewer::Update()
 {
+    FreeRetiredTextures();
     if (!m_document)
         return;
 
@@ -307,7 +319,7 @@ void PdfViewer::CleanupThumbnails()
     for (Thumbnail &thumb : m_thumbnails)
     {
         if (thumb.texture)
-            glDeleteTextures(1, &thumb.texture);
+            m_retiredTextures.push_back(thumb.texture);
     }
     m_thumbnails.clear();
 }

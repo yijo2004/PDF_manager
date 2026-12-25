@@ -162,6 +162,31 @@ TEST(viewer_releases_everything)
     CHECK_EQ(g_liveTextures.size(), 0u);
 }
 
+TEST(textures_stay_alive_until_the_frame_using_them_is_drawn)
+{
+    TempDir dir;
+    WriteFile(dir.File("a.pdf"), "3");
+    WriteFile(dir.File("b.pdf"), "2");
+    PdfViewer viewer;
+    CHECK(viewer.Load(dir.File("a.pdf")));
+    viewer.UpdateThumbnails(1);
+    const GLuint page = viewer.GetTexture();
+    const GLuint thumbnail = viewer.GetThumbnail(0).texture;
+
+    CHECK(viewer.Load(dir.File("b.pdf")));
+    CHECK(g_liveTextures.count(page) == 1);
+    CHECK(g_liveTextures.count(thumbnail) == 1);
+    viewer.Update(); // the next frame
+    CHECK(g_liveTextures.count(page) == 0);
+    CHECK(g_liveTextures.count(thumbnail) == 0);
+
+    // Also when no document is left to update.
+    viewer.Close();
+    CHECK(!g_liveTextures.empty());
+    viewer.Update();
+    CHECK(g_liveTextures.empty());
+}
+
 // --- Two pages at a time ------------------------------------------------------
 
 TEST(pairs_turn_together)

@@ -24,6 +24,16 @@ void DrawPageSurface(PdfViewer &viewer, FitMode fitMode, ImVec2 size,
 {
     ImGuiIO &io = ImGui::GetIO();
 
+    // A page that wasn't on screen before is read from the top.
+    static std::string lastFile;
+    static int lastPage = -1;
+    if (lastPage != viewer.GetCurrentPage() || lastFile != viewer.GetFilepath())
+    {
+        lastPage = viewer.GetCurrentPage();
+        lastFile = viewer.GetFilepath();
+        ImGui::SetNextWindowScroll(ImVec2(-1.0f, 0.0f)); // -1 keeps that axis
+    }
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::BeginChild("##page", size, ImGuiChildFlags_None,
                       ImGuiWindowFlags_HorizontalScrollbar |

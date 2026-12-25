@@ -382,3 +382,41 @@ TEST(old_location_needs_no_version_backup)
     CHECK(manager.SaveToFile(dir.File("new.dat")));
     CHECK_EQ(ReadFile(dir.File("old.dat")), kOldFile);
 }
+
+// --- Leaving the app ----------------------------------------------------------
+
+TEST(leaving_without_edits_keeps_what_another_window_saved)
+{
+    TempDir dir;
+    const std::string file = dir.File("setlists.dat");
+    SetlistManager first;
+    AddSetlist(first, "Original", {});
+    CHECK(first.SaveToFile(file));
+    SetlistManager second;
+    CHECK(second.LoadFromFile(file));
+
+    AddSetlist(first, "Added later", {});
+    CHECK(first.SaveToFile(file));
+    CHECK(second.SaveIfMissing(file));
+
+    SetlistManager loaded;
+    CHECK(loaded.LoadFromFile(file));
+    CHECK_EQ(loaded.GetSetlistCount(), 2u);
+}
+
+TEST(leaving_moves_setlists_from_the_old_location)
+{
+    TempDir dir;
+    const std::string current = dir.File("new.dat");
+    const std::string old = dir.File("old.dat");
+    SetlistManager writer;
+    AddSetlist(writer, "Old", {});
+    CHECK(writer.SaveToFile(old));
+
+    SetlistManager manager;
+    CHECK(manager.LoadFromFile(current, old));
+    CHECK(manager.SaveIfMissing(current));
+    SetlistManager loaded;
+    CHECK(loaded.LoadFromFile(current));
+    CHECK_EQ(loaded.GetSetlistCount(), 1u);
+}
